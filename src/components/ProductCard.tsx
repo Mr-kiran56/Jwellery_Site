@@ -1,0 +1,170 @@
+"use client";
+
+import React from "react";
+import { Heart, Pencil, Trash2, Sparkles } from "lucide-react";
+import { useCatalogue } from "./CatalogueProvider";
+import { FlexImage } from "./FlexImage";
+import type { Product } from "@/lib/types";
+
+export function ProductCard({
+  product,
+  priority = false,
+}: {
+  product: Product;
+  priority?: boolean;
+}) {
+  const {
+    snapshot,
+    isAdmin,
+    openProductViewer,
+    openAdminEdit,
+    refreshCatalogue,
+    favouriteIds,
+    toggleFavourite,
+  } = useCatalogue();
+
+  const primaryImage = product.images[0];
+  const category = snapshot.categories.find((c) => c.id === product.category_id);
+  const subcategory = snapshot.subcategories.find(
+    (s) => s.id === product.subcategory_id
+  );
+  const isFavourite = favouriteIds.includes(product.id);
+
+  const handleDelete = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!window.confirm(`Delete "${product.name}" from the catalogue?`)) return;
+    const res = await fetch(`/api/products/${product.id}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      await refreshCatalogue();
+    }
+  };
+
+  // Adaptive container ratio: portraits get a subtle 4/5 frame, others 1/1 square
+  const isPortrait = primaryImage?.orientation === "portrait";
+
+  return (
+    <article
+      onClick={() => openProductViewer(product, 0)}
+      className="group relative flex flex-col bg-white rounded-xl sm:rounded-2xl border border-[#B79555]/20 shadow-[0_2px_12px_rgba(40,37,34,0.04)] hover:shadow-[0_10px_30px_rgba(100,30,43,0.09)] hover:border-[#B79555]/50 transition-all duration-300 cursor-pointer overflow-hidden"
+    >
+      {/* Image Container */}
+      <div
+        className={`relative w-full overflow-hidden ${
+          isPortrait ? "aspect-[4/5]" : "aspect-square"
+        }`}
+      >
+        <FlexImage
+          src={primaryImage?.image_url || ""}
+          alt={product.name}
+          width={primaryImage?.width}
+          height={primaryImage?.height}
+          orientation={primaryImage?.orientation}
+          mode="card"
+          priority={priority}
+        />
+
+        {/* Top Left Badges */}
+        <div className="absolute top-2.5 left-2.5 z-10 flex flex-wrap gap-1.5">
+          {product.is_featured && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#641E2B]/90 backdrop-blur-sm px-2.5 py-0.5 text-[10px] font-medium tracking-wide text-[#FAF8F3]">
+              <Sparkles className="w-2.5 h-2.5 text-[#DFCA9F]" />
+              Featured
+            </span>
+          )}
+          {!product.is_active && isAdmin && (
+            <span className="rounded-full bg-amber-600/90 px-2 py-0.5 text-[10px] font-medium text-white">
+              Hidden
+            </span>
+          )}
+          {product.is_unclassified && isAdmin && (
+            <span className="rounded-full bg-stone-800/90 px-2 py-0.5 text-[10px] font-medium text-amber-200">
+              Unclassified
+            </span>
+          )}
+        </div>
+
+        {/* Favourite Heart Button */}
+        <button
+          type="button"
+          aria-label={isFavourite ? "Remove from saved designs" : "Save design"}
+          onClick={(e) => {
+            e.stopPropagation();
+            toggleFavourite(product.id);
+          }}
+          className={`absolute top-2.5 right-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full backdrop-blur-md transition-all ${
+            isFavourite
+              ? "bg-[#641E2B] text-white shadow-md"
+              : "bg-white/85 text-[#282522]/75 hover:bg-white hover:text-[#641E2B] shadow-sm"
+          }`}
+        >
+          <Heart
+            className={`w-4 h-4 ${isFavourite ? "fill-current" : ""}`}
+          />
+        </button>
+
+        {/* Multi-image badge */}
+        {product.images.length > 1 && (
+          <span className="absolute bottom-2.5 left-2.5 z-10 rounded-full bg-black/55 backdrop-blur-sm px-2 py-0.5 text-[10px] font-medium text-white">
+            {product.images.length} Photos
+          </span>
+        )}
+
+        {/* Admin-Only Quick Action Controls (Hidden for Public Viewers) */}
+        {isAdmin && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute bottom-2.5 right-2.5 z-20 flex items-center gap-1.5"
+          >
+            <button
+              type="button"
+              title="Edit design"
+              onClick={() => openAdminEdit(product)}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-[#282522]/85 text-[#FAF8F3] hover:bg-[#641E2B] shadow transition-colors"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Delete design"
+              onClick={handleDelete}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-red-700/90 text-white hover:bg-red-800 shadow transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Product Info (Strictly Showcase — No Prices or Cart) */}
+      <div className="flex flex-1 flex-col justify-between p-3 sm:p-4 border-t border-[#FAF8F3]">
+        <div>
+          <div className="flex items-center justify-between gap-2 text-[10px] sm:text-[11px] uppercase tracking-[0.12em] text-[#8A6D3B] font-medium">
+            <span className="truncate">
+              {category?.name || "Unclassified"}
+              {subcategory ? ` · ${subcategory.name}` : ""}
+            </span>
+            <span className="shrink-0 rounded bg-[#FAF8F3] px-1.5 py-0.5 text-[9px] text-[#641E2B] border border-[#B79555]/25">
+              {product.gender === "Both" ? "Unisex" : product.gender}
+            </span>
+          </div>
+          <h3 className="mt-1.5 font-display text-sm sm:text-base font-medium text-[#282522] leading-snug line-clamp-2 group-hover:text-[#641E2B] transition-colors">
+            {product.name}
+          </h3>
+          {product.description && (
+            <p className="mt-1 text-xs text-[#282522]/65 line-clamp-2 hidden sm:block">
+              {product.description}
+            </p>
+          )}
+        </div>
+        <div className="mt-2.5 pt-2 border-t border-[#B79555]/15 flex items-center justify-between text-[11px] text-[#282522]/55">
+          <span>Code: {product.design_code}</span>
+          <span className="text-[#641E2B] font-medium group-hover:translate-x-0.5 transition-transform">
+            View Design →
+          </span>
+        </div>
+      </div>
+    </article>
+  );
+}

@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-ivory: #FAF8F3;
+  --color-burgundy: #641E2B;
+  --color-burgundy-dark: #4A141F;
+  --color-gold: #B79555;
+  --color-gold-light: #DFCA9F;
+  --color-charcoal: #282522;
+  --font-serif: var(--font-playfair), Georgia, serif;
+  --font-sans: var(--font-inter), system-ui, -apple-system, sans-serif;
+}
+
+html,
+body {
+  background-color: #FAF8F3;
+  color: #282522;
+  font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: var(--font-playfair), Georgia, serif;
+}
+
+/* Smooth hide scrollbars for horizontal category ribbons */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes splashFadeIn {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes goldLineExpand {
+  0% {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+.animate-splash-in {
+  animation: splashFadeIn 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-gold-line {
+  animation: goldLineExpand 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.25s forwards;
+  transform-origin: center;
+}
