@@ -109,7 +109,7 @@ export function HeroCarousel() {
                 orientation={slide.orientation}
                 focalPoint={slide.focal_point}
                 mode="banner"
-                priority={idx === 0}
+                priority
               />
 
               {/* Luxury Editorial Overlay */}

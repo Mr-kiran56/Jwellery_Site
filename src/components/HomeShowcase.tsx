@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, RefreshCw, Sparkles } from "lucide-react";
 import { useCatalogue } from "./CatalogueProvider";
+import { CategoryIcon } from "./CategoryIcon";
 import { FlexImage } from "./FlexImage";
 import { HeroCarousel } from "./HeroCarousel";
 import { ProductCard } from "./ProductCard";
@@ -100,7 +101,7 @@ export function HomeShowcase() {
           </p>
         </div>
 
-        <div className="mt-7 grid grid-cols-3 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-9 gap-2.5 sm:gap-3.5">
+        <div className="mt-7 grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
           {snapshot.categories.map((cat) => {
             const catProducts = activeProducts.filter(
               (p) => p.category_id === cat.id
@@ -112,37 +113,31 @@ export function HomeShowcase() {
               <Link
                 key={cat.id}
                 href={`/category/${cat.slug}`}
-                className="group flex flex-col items-center rounded-2xl border border-[#B79555]/25 bg-white p-2 sm:p-2.5 text-center shadow-[0_2px_10px_rgba(40,37,34,0.03)] hover:border-[#641E2B]/60 hover:shadow-md transition-all"
+                className="group flex flex-col items-center rounded-2xl border border-[#B79555]/25 bg-white p-2.5 sm:p-3 text-center shadow-[0_2px_10px_rgba(40,37,34,0.03)] hover:border-[#641E2B]/60 hover:shadow-md transition-all"
               >
                 <div className="w-full aspect-square rounded-xl overflow-hidden bg-[#FAF8F3] flex items-center justify-center">
                   {cover ? (
-                    <FlexImage src={cover} alt={cat.name} mode="card" />
+                    <FlexImage
+                      src={cover}
+                      alt={cat.name}
+                      mode="card"
+                      priority
+                    />
                   ) : (
-                    <div className="flex flex-col items-center justify-center p-2 text-[#B79555]">
-                      <svg
-                        width="32"
-                        height="32"
-                        viewBox="0 0 64 64"
-                        fill="none"
-                      >
-                        <path
-                          d="M32 6L54 24L32 58L10 24L32 6Z"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                        />
-                        <path
-                          d="M14 24H50"
-                          stroke="currentColor"
-                          strokeWidth="1.5"
-                        />
-                      </svg>
+                    <div className="flex flex-col items-center justify-center p-3 text-[#641E2B]/80">
+                      <span className="flex h-16 w-16 items-center justify-center rounded-full bg-white border border-[#B79555]/35 shadow-xs group-hover:scale-105 transition-transform">
+                        <CategoryIcon slug={cat.slug} className="w-8 h-8" />
+                      </span>
+                      <span className="mt-2 text-[10px] uppercase tracking-[0.16em] text-[#8A6D3B]">
+                        Collection
+                      </span>
                     </div>
                   )}
                 </div>
-                <h3 className="mt-2 font-display text-xs sm:text-[13px] font-medium text-[#282522] group-hover:text-[#641E2B] leading-tight line-clamp-2">
+                <h3 className="mt-2.5 font-display text-sm sm:text-base font-medium text-[#282522] group-hover:text-[#641E2B] leading-tight line-clamp-2">
                   {cat.name}
                 </h3>
-                <span className="mt-0.5 text-[10px] text-[#8A6D3B]">
+                <span className="mt-0.5 text-[11px] text-[#8A6D3B]">
                   {catProducts.length > 0
                     ? `${catProducts.length} designs`
                     : "Explore"}

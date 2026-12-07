@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { ImageOrientation } from "@/lib/types";
 
 interface FlexImageProps {
@@ -17,9 +17,10 @@ interface FlexImageProps {
 
 /**
  * Flexible Jewellery Image Renderer
+ * - Handles already-cached SSR images immediately via imgRef.complete (never stuck invisible).
  * - Adapts framing to portrait, landscape, and square assets without stretching or distortion.
  * - Uses smart focal positioning (`object-top` for portrait editorial shots, `object-contain` for studio isolated shots).
- * - Uses atmospheric blurred backdrop when a banner or studio image has a different aspect ratio than its viewport.
+ * - Uses atmospheric blurred backdrop when a banner has a different aspect ratio than its viewport.
  */
 export function FlexImage({
   src,
@@ -32,12 +33,26 @@ export function FlexImage({
   priority = false,
   className = "",
 }: FlexImageProps) {
+  const imgRef = useRef<HTMLImageElement | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [errored, setErrored] = useState(false);
   const [naturalDims, setNaturalDims] = useState<{ w: number; h: number }>({
     w: width || 0,
     h: height || 0,
   });
+
+  useEffect(() => {
+    setErrored(false);
+    const img = imgRef.current;
+    if (img && img.complete) {
+      if (img.naturalWidth > 0) {
+        setNaturalDims({ w: img.naturalWidth, h: img.naturalHeight });
+        setLoaded(true);
+      }
+    } else {
+      setLoaded(false);
+    }
+  }, [src]);
 
   const effW = naturalDims.w || width || 1;
   const effH = naturalDims.h || height || 1;
@@ -100,25 +115,28 @@ export function FlexImage({
         className={`relative w-full h-full overflow-hidden bg-[#281619] ${className}`}
       >
         {!loaded && (
-          <div className="absolute inset-0 animate-pulse bg-gradient-to-r from-[#EDE6D8] via-[#FAF8F3] to-[#EDE6D8]" />
+          <div className="absolute inset-0 animate-pulse bg-gradient-to-r from-[#3A1B22] via-[#4C232D] to-[#3A1B22]" />
         )}
         {/* Ambient blurred layer fills ultra-wide desktop & mobile edges gracefully without distortion */}
         <img
           src={src}
           alt=""
           aria-hidden="true"
+          loading={priority ? "eager" : "lazy"}
+          decoding="async"
           className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-45"
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#241015]/85 via-[#241015]/40 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#241015]/80 via-[#241015]/35 to-transparent" />
         <img
+          ref={imgRef}
           src={src}
           alt={alt}
           loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : "auto"}
+          decoding="async"
           onLoad={handleLoad}
           onError={() => setErrored(true)}
-          className={`relative z-[1] w-full h-full transition-opacity duration-500 ${
-            loaded ? "opacity-100" : "opacity-0"
-          } ${
+          className={`relative z-[1] w-full h-full ${
             useFramedSpotlight
               ? "object-contain object-center md:object-right p-3 sm:p-6"
               : `object-cover ${focalClass}`
@@ -130,18 +148,20 @@ export function FlexImage({
 
   if (mode === "viewer") {
     return (
-      <div className={`relative w-full h-full flex items-center justify-center ${className}`}>
+      <div
+        className={`relative w-full h-full flex items-center justify-center ${className}`}
+      >
         {!loaded && (
           <div className="absolute inset-0 animate-pulse bg-[#F4EFE4] rounded-xl" />
         )}
         <img
+          ref={imgRef}
           src={src}
           alt={alt}
+          decoding="async"
           onLoad={handleLoad}
           onError={() => setErrored(true)}
-          className={`max-w-full max-h-full w-auto h-auto object-contain transition-opacity duration-300 ${
-            loaded ? "opacity-100" : "opacity-0"
-          }`}
+          className="relative z-[1] max-w-full max-h-full w-auto h-auto object-contain"
         />
       </div>
     );
@@ -159,14 +179,15 @@ export function FlexImage({
           <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-[#F4EFE4] to-[#FAF8F3]" />
         )}
         <img
+          ref={imgRef}
           src={src}
           alt={alt}
           loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : "auto"}
+          decoding="async"
           onLoad={handleLoad}
           onError={() => setErrored(true)}
-          className={`w-full h-full transition-all duration-500 ${
-            loaded ? "opacity-100" : "opacity-0"
-          } ${
+          className={`relative z-[1] w-full h-full transition-transform duration-500 ${
             isSmallStudioAsset
               ? "object-contain p-3 bg-white group-hover:scale-105"
               : `object-cover ${focalClass} group-hover:scale-105`
@@ -177,7 +198,7 @@ export function FlexImage({
   }
 
   // Default: "card" or "thumb"
-  // Preserves natural clarity for both studio cut-outs and lifestyle jewellery shots
+  // Always stays visible (never trapped at opacity-0 on cached SSR images)
   return (
     <div
       className={`relative w-full h-full overflow-hidden ${
@@ -188,18 +209,17 @@ export function FlexImage({
         <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-[#F2EBD9] via-[#FAF8F3] to-[#EFE6D5]" />
       )}
       <img
+        ref={imgRef}
         src={src}
         alt={alt}
         loading={priority ? "eager" : "lazy"}
+        fetchPriority={priority ? "high" : "auto"}
+        decoding="async"
         onLoad={handleLoad}
         onError={() => setErrored(true)}
-        className={`w-full h-full transition-transform duration-500 ease-out ${
-          loaded ? "opacity-100" : "opacity-0"
-        } ${
+        className={`relative z-[1] w-full h-full transition-transform duration-500 ease-out ${
           isSmallStudioAsset || mode === "thumb"
             ? "object-contain p-2.5 sm:p-3.5 group-hover:scale-105"
-            : orientation === "portrait"
-            ? `object-cover ${focalClass} group-hover:scale-105`
             : `object-cover ${focalClass} group-hover:scale-105`
         }`}
       />
