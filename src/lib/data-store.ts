@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
+import seededDbJson from "../../data/db.json";
 import {
   getOrientation,
   PRIMARY_CATEGORY_SPECS,
@@ -61,22 +62,46 @@ function createEmptyDb(): DatabaseState {
   };
 }
 
+function getBundledSeedDb(): DatabaseState {
+  const raw = seededDbJson as unknown as DatabaseState;
+  if (raw && Array.isArray(raw.categories) && raw.categories.length > 0) {
+    return structuredClone(raw);
+  }
+  return createEmptyDb();
+}
+
+let inMemoryFallbackDb: DatabaseState | null = null;
+
 async function readLocalDb(): Promise<DatabaseState> {
   try {
     const raw = await fs.readFile(DB_PATH, "utf8");
-    return JSON.parse(raw) as DatabaseState;
+    const parsed = JSON.parse(raw) as DatabaseState;
+    inMemoryFallbackDb = parsed;
+    return parsed;
   } catch {
-    const empty = createEmptyDb();
-    await writeLocalDb(empty);
-    return empty;
+    if (!inMemoryFallbackDb) {
+      inMemoryFallbackDb = getBundledSeedDb();
+    }
+    return structuredClone(inMemoryFallbackDb);
   }
 }
 
 async function writeLocalDb(state: DatabaseState): Promise<void> {
-  await fs.mkdir(path.dirname(DB_PATH), { recursive: true });
-  const tmpPath = `${DB_PATH}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(tmpPath, JSON.stringify(state, null, 2), "utf8");
-  await fs.rename(tmpPath, DB_PATH);
+  inMemoryFallbackDb = structuredClone(state);
+  try {
+    await fs.mkdir(path.dirname(DB_PATH), { recursive: true });
+    const tmpPath = `${DB_PATH}.${process.pid}.${Date.now()}.tmp`;
+    await fs.writeFile(tmpPath, JSON.stringify(state, null, 2), "utf8");
+    await fs.rename(tmpPath, DB_PATH);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === "EROFS" || code === "EACCES" || code === "EPERM") {
+      throw new Error(
+        "This deployment is running on a read-only filesystem. Add your Supabase environment variables in Vercel Project Settings to save Admin changes."
+      );
+    }
+    throw err;
+  }
 }
 
 export async function getCatalogueSnapshot(options?: {
@@ -879,10 +904,20 @@ export async function saveUploadedMedia(
     };
   }
 
-  const destFolder = path.join(UPLOADS_DIR, folder);
-  await fs.mkdir(destFolder, { recursive: true });
-  const destPath = path.join(destFolder, filename);
-  await fs.writeFile(destPath, fileBuffer);
+  try {
+    const destFolder = path.join(UPLOADS_DIR, folder);
+    await fs.mkdir(destFolder, { recursive: true });
+    const destPath = path.join(destFolder, filename);
+    await fs.writeFile(destPath, fileBuffer);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === "EROFS" || code === "EACCES" || code === "EPERM") {
+      throw new Error(
+        "Image uploads on Vercel require Supabase Storage. Add NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel Environment Variables."
+      );
+    }
+    throw err;
+  }
 
   return {
     image_url: `/uploads/${folder}/${filename}`,
