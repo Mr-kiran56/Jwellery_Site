@@ -2,7 +2,9 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
+  ArrowLeft,
   Award,
   ChevronLeft,
   ChevronRight,
@@ -83,6 +85,7 @@ function getTouchDistance(t1: React.Touch, t2: React.Touch): number {
 }
 
 export function ProductDetailView({ product }: { product: Product }) {
+  const router = useRouter();
   const {
     snapshot,
     isAdmin,
@@ -358,48 +361,87 @@ export function ProductDetailView({ product }: { product: Product }) {
       }}
       className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 py-5 sm:py-8"
     >
-      {/* Breadcrumbs */}
-      <nav
-        aria-label="Breadcrumb"
-        className="flex items-center flex-wrap gap-1.5 text-xs text-[#8A6D3B] pb-4 border-b border-[#B79555]/20"
-      >
-        <Link href="/" className="hover:text-[#641E2B]">
-          Home
-        </Link>
-        <ChevronRight className="w-3.5 h-3.5" />
-        <Link href="/catalogue" className="hover:text-[#641E2B]">
-          Jewellery Catalogue
-        </Link>
-        {category && (
-          <>
-            <ChevronRight className="w-3.5 h-3.5" />
-            <Link
-              href={`/category/${category.slug}`}
-              className="hover:text-[#641E2B]"
-            >
-              {category.name}
-            </Link>
-          </>
-        )}
-        {subcategory && (
-          <>
-            <ChevronRight className="w-3.5 h-3.5" />
-            <Link
-              href={`/category/${category?.slug || ""}?sub=${subcategory.slug}`}
-              className="hover:text-[#641E2B]"
-            >
-              {subcategory.name}
-            </Link>
-          </>
-        )}
-        <ChevronRight className="w-3.5 h-3.5" />
-        <span className="font-medium text-[#282522] truncate max-w-[220px] sm:max-w-none">
+      {/* Top Back Action + Breadcrumbs (Amazon-style quick back) */}
+      <div className="flex items-center gap-3 pb-4 border-b border-[#B79555]/20">
+        <button
+          type="button"
+          onClick={() => {
+            if (window.history.length > 1) router.back();
+            else if (category) router.push(`/category/${category.slug}`);
+            else router.push("/catalogue");
+          }}
+          className="inline-flex items-center gap-1.5 rounded-full border border-[#B79555]/40 bg-white px-3 py-1.5 text-xs font-medium text-[#641E2B] hover:bg-[#641E2B] hover:text-white transition-colors shrink-0"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Back</span>
+        </button>
+
+        <nav
+          aria-label="Breadcrumb"
+          className="flex items-center flex-wrap gap-1.5 text-xs text-[#8A6D3B] min-w-0"
+        >
+          <Link href="/" className="hover:text-[#641E2B]">
+            Home
+          </Link>
+          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+          <Link href="/catalogue" className="hover:text-[#641E2B]">
+            Catalogue
+          </Link>
+          {category && (
+            <>
+              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+              <Link
+                href={`/category/${category.slug}`}
+                className="hover:text-[#641E2B]"
+              >
+                {category.name}
+              </Link>
+            </>
+          )}
+          {subcategory && (
+            <>
+              <ChevronRight className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+              <Link
+                href={`/category/${category?.slug || ""}?sub=${subcategory.slug}`}
+                className="hover:text-[#641E2B] hidden sm:inline"
+              >
+                {subcategory.name}
+              </Link>
+            </>
+          )}
+        </nav>
+      </div>
+
+      {/* Mobile Product Header Above Gallery (Amazon-inspired clean title flow) */}
+      <div className="mt-4 lg:hidden">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {category && (
+              <Link
+                href={`/category/${category.slug}`}
+                className="text-xs font-medium text-[#641E2B] hover:underline"
+              >
+                Explore {category.name}
+              </Link>
+            )}
+            <span className="text-[#B79555]">·</span>
+            <span className="text-xs text-[#8A6D3B]">
+              {liveProduct.gender === "Both"
+                ? "Ladies & Gents"
+                : liveProduct.gender}
+            </span>
+          </div>
+          <span className="text-[11px] font-medium text-[#8A6D3B]">
+            {liveProduct.design_code}
+          </span>
+        </div>
+        <h1 className="mt-1.5 font-display text-xl sm:text-2xl font-semibold text-[#282522] leading-snug">
           {liveProduct.name}
-        </span>
-      </nav>
+        </h1>
+      </div>
 
       {/* Main Amazon / CaratLane Two-Column Product Showcase */}
-      <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-start">
+      <div className="mt-4 lg:mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start">
         {/* Left: Sticky Media Gallery (Vertical Thumbs on Desktop + Full Stage) */}
         <div className="lg:col-span-7 lg:sticky lg:top-28 flex flex-col md:flex-row gap-3.5">
           {/* Desktop Vertical Thumbnail Rail */}
@@ -484,61 +526,29 @@ export function ProductDetailView({ product }: { product: Product }) {
             >
               {renderStageMedia()}
 
-              {/* Top Overlay Bar: Counter + Fullscreen Trigger */}
+              {/* Top Right Subtle Full-View Pill (No left/right arrows obstructing the image!) */}
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="absolute top-3 left-3 right-3 z-10 flex items-center justify-between pointer-events-none"
+                className="absolute top-3 right-3 z-10 pointer-events-none"
               >
-                <span className="rounded-full bg-[#282522]/75 backdrop-blur-sm px-3 py-1 text-[11px] font-medium text-[#FAF8F3]">
-                  {imgIndex + 1} / {images.length}
-                </span>
-
                 <button
                   type="button"
                   onClick={() => {
                     resetZoomPan();
                     setFullscreenGallery(true);
                   }}
-                  className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-white/90 border border-[#B79555]/35 px-3 py-1.5 text-xs font-medium text-[#641E2B] shadow-sm hover:bg-[#641E2B] hover:text-white transition-colors"
+                  className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-white/85 backdrop-blur-xs border border-[#B79555]/35 px-2.5 py-1 text-[11px] font-medium text-[#641E2B] shadow-xs hover:bg-[#641E2B] hover:text-white transition-colors"
                 >
                   <Expand className="w-3.5 h-3.5" />
-                  <span>Full View</span>
+                  <span className="hidden sm:inline">Full View</span>
                 </button>
               </div>
-
-              {/* Left / Right Controls */}
-              {images.length > 1 && (
-                <>
-                  <button
-                    type="button"
-                    aria-label="Previous angle"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      stepSlide(-1);
-                    }}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 z-10 h-10 w-10 rounded-full bg-white/90 text-[#641E2B] shadow-md flex items-center justify-center hover:bg-white"
-                  >
-                    <ChevronLeft className="w-5 h-5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Next angle"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      stepSlide(1);
-                    }}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 z-10 h-10 w-10 rounded-full bg-white/90 text-[#641E2B] shadow-md flex items-center justify-center hover:bg-white"
-                  >
-                    <ChevronRight className="w-5 h-5" />
-                  </button>
-                </>
-              )}
 
               {/* Zoom Toolbar */}
               {!isVideo && (
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="absolute bottom-3 right-3 z-10 flex items-center gap-1 rounded-full bg-[#282522]/85 backdrop-blur-md px-3 py-1.5 text-white shadow"
+                  className="absolute bottom-3 right-3 z-10 flex items-center gap-1 rounded-full bg-[#282522]/80 backdrop-blur-md px-2.5 py-1 text-white shadow"
                 >
                   <button
                     type="button"
@@ -550,9 +560,9 @@ export function ProductDetailView({ product }: { product: Product }) {
                     }}
                     className="p-1 hover:text-[#DFCA9F]"
                   >
-                    <ZoomOut className="w-4 h-4" />
+                    <ZoomOut className="w-3.5 h-3.5" />
                   </button>
-                  <span className="text-[11px] font-medium px-1 min-w-[38px] text-center">
+                  <span className="text-[11px] font-medium px-1 min-w-[34px] text-center">
                     {Math.round(zoom * 100)}%
                   </span>
                   <button
@@ -565,7 +575,7 @@ export function ProductDetailView({ product }: { product: Product }) {
                     }
                     className="p-1 hover:text-[#DFCA9F]"
                   >
-                    <ZoomIn className="w-4 h-4" />
+                    <ZoomIn className="w-3.5 h-3.5" />
                   </button>
                   {zoom > 1 && (
                     <button
@@ -581,9 +591,51 @@ export function ProductDetailView({ product }: { product: Product }) {
               )}
             </div>
 
-            <p className="text-[11px] text-center text-[#8A6D3B] md:hidden">
-              Swipe left/right for angles &amp; video · Pinch with 2 fingers or tap image to expand
-            </p>
+            {/* Amazon-Style Swipe Pagination Dots Below Image */}
+            {images.length > 1 && (
+              <div className="flex items-center justify-center gap-2 py-1">
+                {images.map((item, idx) => {
+                  const active = idx === imgIndex;
+                  const dotIsVideo = item.media_type === "video";
+                  if (dotIsVideo) {
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-label={`View video ${idx + 1}`}
+                        onClick={() => {
+                          setImgIndex(idx);
+                          resetZoomPan();
+                        }}
+                        className={`inline-flex items-center justify-center rounded-full transition-all ${
+                          active
+                            ? "h-5 px-2 bg-[#641E2B] text-[#FAF8F3]"
+                            : "h-4 px-1.5 bg-[#B79555]/30 text-[#641E2B] hover:bg-[#B79555]/50"
+                        }`}
+                      >
+                        <Play className="w-2.5 h-2.5 fill-current" />
+                      </button>
+                    );
+                  }
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-label={`View photo ${idx + 1}`}
+                      onClick={() => {
+                        setImgIndex(idx);
+                        resetZoomPan();
+                      }}
+                      className={`rounded-full transition-all duration-200 ${
+                        active
+                          ? "h-2.5 w-2.5 bg-[#641E2B] scale-110"
+                          : "h-2 w-2 bg-[#B79555]/45 hover:bg-[#B79555]"
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            )}
 
             {/* Mobile Horizontal Thumbnail Strip */}
             {images.length > 1 && (
@@ -631,7 +683,7 @@ export function ProductDetailView({ product }: { product: Product }) {
 
         {/* Right: Structured Amazon-Style Jewellery Details (Zero Pricing/Cart) */}
         <div className="lg:col-span-5 space-y-6">
-          <div>
+          <div className="hidden lg:block">
             <div className="flex flex-wrap items-center gap-2">
               {category && (
                 <Link
@@ -661,13 +713,13 @@ export function ProductDetailView({ product }: { product: Product }) {
             <p className="mt-1.5 text-xs font-medium uppercase tracking-[0.14em] text-[#8A6D3B]">
               Design Code: {liveProduct.design_code}
             </p>
-
-            {liveProduct.description && (
-              <p className="mt-4 text-sm sm:text-base text-[#282522]/80 leading-relaxed">
-                {liveProduct.description}
-              </p>
-            )}
           </div>
+
+          {liveProduct.description && (
+            <p className="text-sm sm:text-base text-[#282522]/80 leading-relaxed">
+              {liveProduct.description}
+            </p>
+          )}
 
           {/* Quick Spec Highlight Pills (Amazon-style at-a-glance specs) */}
           {(liveProduct.purity ||

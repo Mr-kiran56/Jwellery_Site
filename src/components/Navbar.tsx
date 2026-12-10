@@ -2,8 +2,9 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
+  ArrowLeft,
   ChevronDown,
   ChevronRight,
   Heart,
@@ -19,6 +20,8 @@ import { CategoryIcon } from "./CategoryIcon";
 
 export function Navbar() {
   const router = useRouter();
+  const pathname = usePathname();
+  const showBackArrow = pathname !== "/";
   const {
     snapshot,
     isAdmin,
@@ -65,8 +68,21 @@ export function Navbar() {
         {/* Main Header Row */}
         <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8">
           <div className="flex h-16 sm:h-[72px] items-center justify-between gap-3">
-            {/* Mobile Menu Trigger + Brand */}
-            <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+            {/* Back Arrow (subpages) + Mobile Menu Trigger + Brand */}
+            <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+              {showBackArrow && (
+                <button
+                  type="button"
+                  aria-label="Go back"
+                  onClick={() => {
+                    if (window.history.length > 1) router.back();
+                    else router.push("/");
+                  }}
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[#641E2B] hover:bg-[#FAF8F3] transition-colors"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+              )}
               <button
                 type="button"
                 aria-label="Open menu"
