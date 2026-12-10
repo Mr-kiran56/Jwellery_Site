@@ -5,16 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
-  Award,
   ChevronLeft,
   ChevronRight,
   Expand,
-  Gem,
   Heart,
   Pencil,
   Play,
   RotateCcw,
-  ShieldCheck,
   Sparkles,
   X,
   ZoomIn,
@@ -899,28 +896,6 @@ export function ProductDetailView({ product }: { product: Product }) {
                 </dd>
               </div>
             </dl>
-          </div>
-
-          {/* Craftsmanship Assurance Strip (Visual Catalogue Pillars) */}
-          <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[#B79555]/25 bg-white p-3.5 text-center">
-            <div className="flex flex-col items-center gap-1.5">
-              <ShieldCheck className="w-5 h-5 text-[#641E2B]" />
-              <span className="text-[11px] font-medium text-[#282522]">
-                BIS Purity Craft
-              </span>
-            </div>
-            <div className="flex flex-col items-center gap-1.5 border-x border-[#FAF8F3]">
-              <Gem className="w-5 h-5 text-[#B79555]" />
-              <span className="text-[11px] font-medium text-[#282522]">
-                Handcrafted Finish
-              </span>
-            </div>
-            <div className="flex flex-col items-center gap-1.5">
-              <Award className="w-5 h-5 text-[#641E2B]" />
-              <span className="text-[11px] font-medium text-[#282522]">
-                Store Showcase
-              </span>
-            </div>
           </div>
 
           {category && (
