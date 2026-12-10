@@ -2,6 +2,8 @@ export type GenderType = "Ladies" | "Gents" | "Both";
 
 export type ImageOrientation = "portrait" | "landscape" | "square";
 
+export type MediaType = "image" | "video";
+
 export interface Category {
   id: string;
   slug: string;
@@ -45,6 +47,8 @@ export interface ProductImage {
   image_url: string;
   storage_path: string;
   thumbnail_url: string;
+  media_type?: MediaType;
+  poster_url?: string;
   width: number;
   height: number;
   aspect_ratio: number;
@@ -63,6 +67,9 @@ export interface Product {
   gender: GenderType;
   description: string;
   design_code: string;
+  weight_grams?: string;
+  metal_color?: string;
+  purity?: string;
   sort_order: number;
   is_featured: boolean;
   is_active: boolean;

@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { isAdminAuthenticated } from "@/lib/auth";
 import {
+  createCategory,
   createProductType,
   createSubcategory,
+  deleteCategory,
   deleteProductType,
   deleteSubcategory,
 } from "@/lib/data-store";
@@ -14,14 +16,30 @@ export async function POST(request: Request) {
 
   try {
     const body = (await request.json()) as {
-      kind: "subcategory" | "product_type";
-      category_id: string;
+      kind: "category" | "subcategory" | "product_type";
+      category_id?: string;
       subcategory_id?: string | null;
       name: string;
       description?: string;
+      gender_rule?: "Ladies" | "Gents" | "Both";
     };
 
+    if (body.kind === "category") {
+      const category = await createCategory({
+        name: body.name,
+        gender_rule: body.gender_rule,
+        description: body.description,
+      });
+      return NextResponse.json({ category }, { status: 201 });
+    }
+
     if (body.kind === "subcategory") {
+      if (!body.category_id) {
+        return NextResponse.json(
+          { error: "category_id is required." },
+          { status: 400 }
+        );
+      }
       const subcategory = await createSubcategory({
         category_id: body.category_id,
         name: body.name,
@@ -31,6 +49,12 @@ export async function POST(request: Request) {
     }
 
     if (body.kind === "product_type") {
+      if (!body.category_id) {
+        return NextResponse.json(
+          { error: "category_id is required." },
+          { status: 400 }
+        );
+      }
       const product_type = await createProductType({
         category_id: body.category_id,
         subcategory_id: body.subcategory_id,
@@ -39,10 +63,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ product_type }, { status: 201 });
     }
 
-    return NextResponse.json({ error: "Invalid category kind." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Invalid category kind." },
+      { status: 400 }
+    );
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to create category item." },
+      {
+        error:
+          err instanceof Error ? err.message : "Failed to create category item.",
+      },
       { status: 400 }
     );
   }
@@ -59,6 +89,11 @@ export async function DELETE(request: Request) {
     const id = url.searchParams.get("id");
     if (!id) {
       return NextResponse.json({ error: "Missing id." }, { status: 400 });
+    }
+
+    if (kind === "category") {
+      await deleteCategory(id);
+      return NextResponse.json({ deleted: true });
     }
 
     if (kind === "subcategory") {

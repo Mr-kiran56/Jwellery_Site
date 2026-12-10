@@ -44,10 +44,10 @@ export function SplashScreen() {
         fading ? "opacity-0 pointer-events-none" : "opacity-100"
       }`}
     >
-      <div className="animate-splash-in flex flex-col items-center text-center">
-        <BrandLogo size="splash" theme="dark" showSubtitle />
-        <div className="mt-5 h-[1.5px] w-28 bg-gradient-to-r from-transparent via-[#B79555] to-transparent animate-gold-line" />
-        <p className="mt-3 text-xs sm:text-sm tracking-[0.22em] uppercase text-[#641E2B]/80 font-medium">
+      <div className="animate-splash-in flex flex-col items-center text-center max-w-md mx-auto">
+        <BrandLogo size="splash" theme="dark" showSubtitle stacked />
+        <div className="mt-5 h-[1.5px] w-36 sm:w-44 bg-gradient-to-r from-transparent via-[#B79555] to-transparent animate-gold-line" />
+        <p className="mt-3.5 pl-[0.22em] text-xs sm:text-sm tracking-[0.22em] uppercase text-[#641E2B]/80 font-medium">
           Curated Gold &amp; Diamond Designs
         </p>
       </div>

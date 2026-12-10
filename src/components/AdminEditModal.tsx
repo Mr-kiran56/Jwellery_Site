@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { ImagePlus, Loader2, Trash2, X } from "lucide-react";
+import { Film, ImagePlus, Loader2, Trash2, X } from "lucide-react";
 import { prepareImageForUpload } from "@/lib/client-image";
 import { resolveGenderForCategory } from "@/lib/category-rules";
-import type { GenderType } from "@/lib/types";
+import type { GenderType, MediaType } from "@/lib/types";
 import { useCatalogue } from "./CatalogueProvider";
 
 export function AdminEditModal() {
@@ -23,6 +23,9 @@ export function AdminEditModal() {
   const [gender, setGender] = useState<GenderType>("Ladies");
   const [description, setDescription] = useState("");
   const [designCode, setDesignCode] = useState("");
+  const [purity, setPurity] = useState("");
+  const [weightGrams, setWeightGrams] = useState("");
+  const [metalColor, setMetalColor] = useState("");
   const [isFeatured, setIsFeatured] = useState(false);
   const [isActive, setIsActive] = useState(true);
   const [images, setImages] = useState<
@@ -30,6 +33,8 @@ export function AdminEditModal() {
       image_url: string;
       storage_path: string;
       thumbnail_url: string;
+      media_type?: MediaType;
+      poster_url?: string;
       width: number;
       height: number;
     }>
@@ -47,6 +52,9 @@ export function AdminEditModal() {
     setGender(editingProduct.gender);
     setDescription(editingProduct.description);
     setDesignCode(editingProduct.design_code);
+    setPurity(editingProduct.purity || "");
+    setWeightGrams(editingProduct.weight_grams || "");
+    setMetalColor(editingProduct.metal_color || "");
     setIsFeatured(editingProduct.is_featured);
     setIsActive(editingProduct.is_active);
     setImages(
@@ -54,6 +62,8 @@ export function AdminEditModal() {
         image_url: img.image_url,
         storage_path: img.storage_path,
         thumbnail_url: img.thumbnail_url,
+        media_type: img.media_type || "image",
+        poster_url: img.poster_url || "",
         width: img.width,
         height: img.height,
       }))
@@ -89,20 +99,27 @@ export function AdminEditModal() {
     try {
       const uploaded: typeof images = [];
       for (const f of files) {
-        const prepared = await prepareImageForUpload(f);
+        const isVideo =
+          f.type.startsWith("video/") || /\.(mp4|webm|mov)$/i.test(f.name);
+        const prepared = isVideo
+          ? { file: f, width: 1080, height: 1080 }
+          : await prepareImageForUpload(f);
         const fd = new FormData();
         fd.append("file", prepared.file);
         fd.append("folder", "products");
         const res = await fetch("/api/upload", { method: "POST", body: fd });
-        if (!res.ok) throw new Error("Failed to upload image.");
+        if (!res.ok) throw new Error("Failed to upload media.");
         const data = (await res.json()) as {
           image_url: string;
           storage_path: string;
         };
+        const firstImg = images.find((im) => im.media_type !== "video")?.image_url || "";
         uploaded.push({
           image_url: data.image_url,
           storage_path: data.storage_path,
-          thumbnail_url: data.image_url,
+          thumbnail_url: isVideo ? firstImg || data.image_url : data.image_url,
+          media_type: isVideo ? "video" : "image",
+          poster_url: isVideo ? firstImg : "",
           width: prepared.width,
           height: prepared.height,
         });
@@ -139,6 +156,9 @@ export function AdminEditModal() {
           gender,
           description: description.trim(),
           design_code: designCode.trim(),
+          purity: purity.trim(),
+          weight_grams: weightGrams.trim(),
+          metal_color: metalColor.trim(),
           is_featured: isFeatured,
           is_active: isActive,
           is_unclassified: !categoryId,
@@ -305,6 +325,45 @@ export function AdminEditModal() {
             </div>
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-[#282522] mb-1">
+                Gold Purity
+              </label>
+              <input
+                type="text"
+                value={purity}
+                onChange={(e) => setPurity(e.target.value)}
+                placeholder="e.g., 22KT (916)"
+                className="w-full rounded-xl border border-[#B79555]/40 px-3 py-2 text-sm focus:border-[#641E2B] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#282522] mb-1">
+                Approx. Weight
+              </label>
+              <input
+                type="text"
+                value={weightGrams}
+                onChange={(e) => setWeightGrams(e.target.value)}
+                placeholder="e.g., 11.80 g"
+                className="w-full rounded-xl border border-[#B79555]/40 px-3 py-2 text-sm focus:border-[#641E2B] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#282522] mb-1">
+                Metal Color
+              </label>
+              <input
+                type="text"
+                value={metalColor}
+                onChange={(e) => setMetalColor(e.target.value)}
+                placeholder="e.g., Yellow Gold"
+                className="w-full rounded-xl border border-[#B79555]/40 px-3 py-2 text-sm focus:border-[#641E2B] focus:outline-none"
+              />
+            </div>
+          </div>
+
           <div>
             <label className="block text-xs font-medium text-[#282522] mb-1">
               Short Description
@@ -317,11 +376,11 @@ export function AdminEditModal() {
             />
           </div>
 
-          {/* Images Manager */}
+          {/* Media Manager */}
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="text-xs font-medium text-[#282522]">
-                Design Photos ({images.length})
+                Design Photos &amp; Videos ({images.length})
               </label>
               <label className="inline-flex items-center gap-1.5 cursor-pointer rounded-lg border border-[#B79555]/45 bg-[#FAF8F3] px-3 py-1.5 text-xs font-medium text-[#641E2B] hover:bg-[#641E2B] hover:text-white transition-colors">
                 {uploadingExtra ? (
@@ -329,10 +388,10 @@ export function AdminEditModal() {
                 ) : (
                   <ImagePlus className="w-3.5 h-3.5" />
                 )}
-                Add Photos
+                Add Photos / Video
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/*,video/mp4,video/webm,video/quicktime"
                   multiple
                   onChange={handleAddImages}
                   className="hidden"
@@ -343,13 +402,22 @@ export function AdminEditModal() {
               {images.map((img, i) => (
                 <div
                   key={`${img.image_url}-${i}`}
-                  className="relative h-20 w-20 rounded-xl border border-[#B79555]/30 overflow-hidden bg-[#FAF8F3]"
+                  className="relative h-20 w-20 rounded-xl border border-[#B79555]/30 overflow-hidden bg-[#FAF8F3] flex items-center justify-center"
                 >
-                  <img
-                    src={img.image_url}
-                    alt=""
-                    className="w-full h-full object-contain p-1"
-                  />
+                  {img.media_type === "video" ? (
+                    <div className="flex flex-col items-center justify-center text-[#641E2B]">
+                      <Film className="w-5 h-5" />
+                      <span className="text-[9px] font-semibold uppercase">
+                        Video
+                      </span>
+                    </div>
+                  ) : (
+                    <img
+                      src={img.image_url}
+                      alt=""
+                      className="w-full h-full object-contain p-1"
+                    />
+                  )}
                   {images.length > 1 && (
                     <button
                       type="button"

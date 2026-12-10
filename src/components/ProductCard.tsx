@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Heart, Pencil, Trash2, Sparkles } from "lucide-react";
+import { Heart, Pencil, Play, Sparkles, Trash2 } from "lucide-react";
 import { useCatalogue } from "./CatalogueProvider";
 import { FlexImage } from "./FlexImage";
 import type { Product } from "@/lib/types";
@@ -23,7 +23,10 @@ export function ProductCard({
     toggleFavourite,
   } = useCatalogue();
 
-  const primaryImage = product.images[0];
+  const primaryImage =
+    product.images.find((m) => m.media_type !== "video") || product.images[0];
+  const hasVideo = product.images.some((m) => m.media_type === "video");
+  const photoCount = product.images.filter((m) => m.media_type !== "video").length;
   const category = snapshot.categories.find((c) => c.id === product.category_id);
   const subcategory = snapshot.subcategories.find(
     (s) => s.id === product.subcategory_id
@@ -41,7 +44,6 @@ export function ProductCard({
     }
   };
 
-  // Adaptive container ratio: portraits get a subtle 4/5 frame, others 1/1 square
   const isPortrait = primaryImage?.orientation === "portrait";
 
   return (
@@ -56,7 +58,7 @@ export function ProductCard({
         }`}
       >
         <FlexImage
-          src={primaryImage?.image_url || ""}
+          src={primaryImage?.poster_url || primaryImage?.image_url || ""}
           alt={product.name}
           width={primaryImage?.width}
           height={primaryImage?.height}
@@ -88,7 +90,7 @@ export function ProductCard({
         {/* Favourite Heart Button */}
         <button
           type="button"
-          aria-label={isFavourite ? "Remove from saved designs" : "Save design"}
+          aria-label={isFavourite ? "Remove from wishlist" : "Save to wishlist"}
           onClick={(e) => {
             e.stopPropagation();
             toggleFavourite(product.id);
@@ -99,16 +101,24 @@ export function ProductCard({
               : "bg-white/85 text-[#282522]/75 hover:bg-white hover:text-[#641E2B] shadow-sm"
           }`}
         >
-          <Heart
-            className={`w-4 h-4 ${isFavourite ? "fill-current" : ""}`}
-          />
+          <Heart className={`w-4 h-4 ${isFavourite ? "fill-current" : ""}`} />
         </button>
 
-        {/* Multi-image badge */}
-        {product.images.length > 1 && (
-          <span className="absolute bottom-2.5 left-2.5 z-10 rounded-full bg-black/55 backdrop-blur-sm px-2 py-0.5 text-[10px] font-medium text-white">
-            {product.images.length} Photos
-          </span>
+        {/* Multi-media / Video badge */}
+        {(photoCount > 1 || hasVideo) && (
+          <div className="absolute bottom-2.5 left-2.5 z-10 flex items-center gap-1.5">
+            {photoCount > 1 && (
+              <span className="rounded-full bg-black/55 backdrop-blur-sm px-2 py-0.5 text-[10px] font-medium text-white">
+                {photoCount} Photos
+              </span>
+            )}
+            {hasVideo && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#641E2B]/90 backdrop-blur-sm px-2 py-0.5 text-[10px] font-medium text-[#FAF8F3]">
+                <Play className="w-2.5 h-2.5 fill-current" />
+                Video
+              </span>
+            )}
+          </div>
         )}
 
         {/* Admin-Only Quick Action Controls (Hidden for Public Viewers) */}
@@ -152,6 +162,25 @@ export function ProductCard({
           <h3 className="mt-1.5 font-display text-sm sm:text-base font-medium text-[#282522] leading-snug line-clamp-2 group-hover:text-[#641E2B] transition-colors">
             {product.name}
           </h3>
+          {(product.purity || product.weight_grams || product.metal_color) && (
+            <div className="mt-1.5 flex flex-wrap gap-1 text-[10px] text-[#641E2B]/85">
+              {product.purity && (
+                <span className="rounded bg-[#FAF8F3] px-1.5 py-0.5 border border-[#B79555]/20">
+                  {product.purity}
+                </span>
+              )}
+              {product.weight_grams && (
+                <span className="rounded bg-[#FAF8F3] px-1.5 py-0.5 border border-[#B79555]/20">
+                  {product.weight_grams}
+                </span>
+              )}
+              {product.metal_color && (
+                <span className="rounded bg-[#FAF8F3] px-1.5 py-0.5 border border-[#B79555]/20 hidden sm:inline">
+                  {product.metal_color}
+                </span>
+              )}
+            </div>
+          )}
           {product.description && (
             <p className="mt-1 text-xs text-[#282522]/65 line-clamp-2 hidden sm:block">
               {product.description}

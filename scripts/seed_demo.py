@@ -7,6 +7,7 @@ from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_IMAGES = os.path.join(ROOT, "Jwelery_Images")
+SRC_JSET = os.path.join(ROOT, "J-Set")
 DEST_DEMO = os.path.join(ROOT, "public", "demo-images")
 DATA_DIR = os.path.join(ROOT, "data")
 DB_PATH = os.path.join(DATA_DIR, "db.json")
@@ -222,6 +223,9 @@ def main():
         dest_subpath: str,
         featured: bool = False,
         unclassified: bool = False,
+        weight_grams: str = "",
+        metal_color: str = "",
+        purity: str = "",
     ):
         nonlocal order_counter
         pid = stable_uuid(f"prod-{key}")
@@ -237,6 +241,9 @@ def main():
             "gender": gender,
             "description": desc,
             "design_code": code,
+            "weight_grams": weight_grams,
+            "metal_color": metal_color,
+            "purity": purity,
             "sort_order": order_counter,
             "is_featured": featured,
             "is_active": True,
@@ -250,6 +257,8 @@ def main():
                     "image_url": meta["url"],
                     "storage_path": dest_subpath,
                     "thumbnail_url": meta["url"],
+                    "media_type": "image",
+                    "poster_url": "",
                     "width": meta["width"],
                     "height": meta["height"],
                     "aspect_ratio": meta["aspect_ratio"],
@@ -261,6 +270,92 @@ def main():
             ],
         })
         order_counter += 1
+
+    # 4b. Featured Multi-Angle + Video Bangle Set from J-Set
+    if os.path.isdir(SRC_JSET):
+        jset_dest_dir = os.path.join(DEST_DEMO, "j-set")
+        os.makedirs(jset_dest_dir, exist_ok=True)
+        jset_pid = stable_uuid("prod-jset-bangle-1")
+        jset_media = []
+        jset_imgs = [
+            "BINI0425B18_YAA18DIG6XXXXXXXX_ABCD00-PICS-00000-1024-26228.webp",
+            "BINI0425B18_YAA18DIG6XXXXXXXX_ABCD00-BP-PICS-00000-1024-26228.webp",
+            "BINI0425B18_YAA18DIG6XXXXXXXX_ABCD00-PICS-00001-1024-26228.webp",
+            "BINI0425B18_YAA18DIG6XXXXXXXX_ABCD00-PICS-00002-1024-26228.webp",
+        ]
+        for idx, fname in enumerate(jset_imgs, start=1):
+            src_fp = os.path.join(SRC_JSET, fname)
+            dst_fp = os.path.join(jset_dest_dir, fname)
+            if os.path.isfile(src_fp):
+                shutil.copy2(src_fp, dst_fp)
+                with Image.open(dst_fp) as im:
+                    w, h = im.size
+                url = f"/demo-images/j-set/{fname}"
+                jset_media.append({
+                    "id": stable_uuid(f"img-jset-{idx}"),
+                    "product_id": jset_pid,
+                    "image_url": url,
+                    "storage_path": f"j-set/{fname}",
+                    "thumbnail_url": url,
+                    "media_type": "image",
+                    "poster_url": "",
+                    "width": w,
+                    "height": h,
+                    "aspect_ratio": round(w / h, 3) if h else 1.0,
+                    "orientation": get_orientation(w, h),
+                    "sort_order": idx,
+                    "is_primary": idx == 1,
+                    "created_at": NOW,
+                })
+
+        # Copy video & video-thumb.webp
+        vid_name = "BINI0425B18-VIDEO-26283.mp4"
+        thumb_name = "video-thumb.webp"
+        if os.path.isfile(os.path.join(SRC_JSET, vid_name)):
+            shutil.copy2(os.path.join(SRC_JSET, vid_name), os.path.join(jset_dest_dir, vid_name))
+            poster_url = ""
+            if os.path.isfile(os.path.join(SRC_JSET, thumb_name)):
+                shutil.copy2(os.path.join(SRC_JSET, thumb_name), os.path.join(jset_dest_dir, thumb_name))
+                poster_url = f"/demo-images/j-set/{thumb_name}"
+            jset_media.append({
+                "id": stable_uuid("img-jset-video"),
+                "product_id": jset_pid,
+                "image_url": f"/demo-images/j-set/{vid_name}",
+                "storage_path": f"j-set/{vid_name}",
+                "thumbnail_url": poster_url or f"/demo-images/j-set/{jset_imgs[0]}",
+                "media_type": "video",
+                "poster_url": poster_url or f"/demo-images/j-set/{jset_imgs[1]}",
+                "width": 1024,
+                "height": 1024,
+                "aspect_ratio": 1.0,
+                "orientation": "square",
+                "sort_order": len(jset_media) + 1,
+                "is_primary": False,
+                "created_at": NOW,
+            })
+
+        if jset_media:
+            products.append({
+                "id": jset_pid,
+                "name": "Arch Solitaire Clasp 18KT Gold Bangle",
+                "category_id": cat_id_by_slug["bangles"],
+                "subcategory_id": sub_id_by_key["bangles:daily-bangles"],
+                "product_type_id": type_id_by_slug["bangles:lightweight-gold"],
+                "gender": "Ladies",
+                "description": "Sleek architectural arch-clasp oval bangle accented with a delicate round solitaire highlight for effortless daily wear.",
+                "design_code": "BINI-0425",
+                "weight_grams": "11.80 g",
+                "metal_color": "Yellow Gold",
+                "purity": "18KT (750)",
+                "sort_order": order_counter,
+                "is_featured": True,
+                "is_active": True,
+                "is_unclassified": False,
+                "created_at": NOW,
+                "updated_at": NOW,
+                "images": jset_media,
+            })
+            order_counter += 1
 
     # 5. Bangles (12 verified bangle images -> Ladies only)
     bangles_data = [
@@ -302,9 +397,13 @@ def main():
          "Ornate royal kundan bangles with ruby teardrops and floral carved frames.", False),
     ]
     for idx, (fname, title, sub_k, type_k, desc, feat) in enumerate(bangles_data, start=1):
+        b_purity = "18KT (750)" if "18k" in fname.lower() or "diamond" in title.lower() else "22KT (916)"
+        b_color = "Two-Tone Gold" if "Two-Tone" in title or "Dual-Tone" in title else "Yellow Gold"
+        b_weight = "51.14 g" if "Meenakari" in title else ("24.50 g" if "Bridal" in title or "Polki" in title or "Maharani" in title else "16.40 g")
         add_product(
             f"bangle-{idx}", title, "bangles", sub_k, type_k, "Ladies", desc,
-            f"Bangles/{fname}", f"bangles/{fname}", featured=feat
+            f"Bangles/{fname}", f"bangles/{fname}", featured=feat,
+            weight_grams=b_weight, metal_color=b_color, purity=b_purity
         )
 
     # 6. Necklace folder -> Analyzed carefully into Necklets, Pendants, and Unclassified
@@ -456,9 +555,13 @@ def main():
             (f"Signature Gold Ring {fname}", "rings:solitaire-promise", "rings:classic-prong", "Both",
              "Fine handcrafted ring design.", False)
         )
+        r_color = "Rose Gold" if "Rose" in title else ("White Gold" if "White" in title or "Platinum" in title or "Silver" in title else ("Two-Tone Gold" if "Two-Tone" in title else "Yellow Gold"))
+        r_purity = "18KT (750)" if "Diamond" in title or "Solitaire" in title or "Rose" in title or "Platinum" in title else "22KT (916)"
+        r_weight = "6.80 g" if gender == "Gents" else ("4.90 g" if "Navratna" in title or "Mandala" in title or "Emerald" in title else "3.40 g")
         add_product(
             f"ring-{fname}", title, "rings", sub_k, type_k, gender, desc,
-            f"ring/{fname}", f"ring/{fname}", featured=feat
+            f"ring/{fname}", f"ring/{fname}", featured=feat,
+            weight_grams=r_weight, metal_color=r_color, purity=r_purity
         )
 
     db = {

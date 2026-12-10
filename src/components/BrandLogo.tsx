@@ -5,22 +5,24 @@ export function BrandLogo({
   size = "md",
   theme = "dark",
   showSubtitle = false,
+  stacked = false,
 }: {
   size?: "sm" | "md" | "lg" | "splash";
   theme?: "dark" | "light";
   showSubtitle?: boolean;
+  stacked?: boolean;
 }) {
   const iconSizes = {
     sm: 26,
     md: 32,
     lg: 42,
-    splash: 60,
+    splash: 64,
   };
   const textSizes = {
     sm: "text-lg tracking-[0.18em]",
     md: "text-xl sm:text-2xl tracking-[0.2em]",
     lg: "text-2xl sm:text-3xl tracking-[0.22em]",
-    splash: "text-3xl sm:text-5xl tracking-[0.26em]",
+    splash: "text-3xl sm:text-5xl tracking-[0.26em] pl-[0.26em]",
   };
 
   const primaryText = theme === "light" ? "text-[#FAF8F3]" : "text-[#641E2B]";
@@ -29,7 +31,11 @@ export function BrandLogo({
   const accentColor = theme === "light" ? "#FAF8F3" : "#641E2B";
 
   return (
-    <div className="inline-flex items-center gap-2.5 select-none">
+    <div
+      className={`inline-flex items-center select-none ${
+        stacked ? "flex-col text-center gap-3.5" : "gap-2.5"
+      }`}
+    >
       <svg
         width={iconSizes[size]}
         height={iconSizes[size]}
@@ -60,13 +66,21 @@ export function BrandLogo({
           strokeLinecap="round"
         />
       </svg>
-      <div className="flex flex-col leading-none">
-        <span className={`font-display font-semibold ${textSizes[size]} ${primaryText}`}>
+      <div
+        className={`flex flex-col leading-none ${
+          stacked ? "items-center text-center" : ""
+        }`}
+      >
+        <span
+          className={`font-display font-semibold ${textSizes[size]} ${primaryText}`}
+        >
           {BRAND_CONFIG.name}
         </span>
         {showSubtitle && (
           <span
-            className={`mt-1 text-[9px] sm:text-[10px] font-medium tracking-[0.34em] uppercase ${subText}`}
+            className={`mt-1.5 text-[9px] sm:text-[10px] font-medium tracking-[0.34em] uppercase ${
+              stacked ? "pl-[0.34em]" : ""
+            } ${subText}`}
           >
             {BRAND_CONFIG.subtitle}
           </span>

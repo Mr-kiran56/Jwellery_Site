@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { CatalogueBrowser } from "@/components/CatalogueBrowser";
-import { PRIMARY_CATEGORY_SPECS } from "@/lib/category-rules";
+import { getCatalogueSnapshot } from "@/lib/data-store";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,8 @@ export default async function CategoryPage({
   const { slug } = await params;
   const query = await searchParams;
 
-  const matched = PRIMARY_CATEGORY_SPECS.find((c) => c.slug === slug);
+  const snap = await getCatalogueSnapshot();
+  const matched = snap.categories.find((c) => c.slug === slug);
   if (!matched) {
     notFound();
   }

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { BRAND_CONFIG } from "@/config/brand";
 import type { ImageOrientation } from "@/lib/types";
 
 interface FlexImageProps {
@@ -12,15 +13,15 @@ interface FlexImageProps {
   mode?: "card" | "masonry" | "banner" | "thumb" | "viewer";
   focalPoint?: string;
   priority?: boolean;
+  watermark?: boolean;
   className?: string;
 }
 
 /**
  * Flexible Jewellery Image Renderer
- * - Handles already-cached SSR images immediately via imgRef.complete (never stuck invisible).
- * - Adapts framing to portrait, landscape, and square assets without stretching or distortion.
- * - Uses smart focal positioning (`object-top` for portrait editorial shots, `object-contain` for studio isolated shots).
- * - Uses atmospheric blurred backdrop when a banner has a different aspect ratio than its viewport.
+ * - Handles already-cached SSR images immediately via imgRef.complete.
+ * - Adapts framing to portrait, landscape, and square assets without distortion.
+ * - Applies anti-save, anti-drag, anti-callout protection + subtle brand watermark.
  */
 export function FlexImage({
   src,
@@ -31,6 +32,7 @@ export function FlexImage({
   mode = "card",
   focalPoint = "center",
   priority = false,
+  watermark = true,
   className = "",
 }: FlexImageProps) {
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -83,6 +85,26 @@ export function FlexImage({
     setLoaded(true);
   };
 
+  const blockAction = (e: React.SyntheticEvent) => {
+    e.preventDefault();
+  };
+
+  const WatermarkOverlay =
+    watermark && mode !== "thumb" && mode !== "banner" ? (
+      <div
+        aria-hidden="true"
+        className="pointer-events-none select-none absolute inset-0 z-[2] flex items-center justify-center overflow-hidden"
+      >
+        <span
+          className={`font-display font-semibold uppercase tracking-[0.35em] text-[#641E2B]/[0.10] -rotate-18 whitespace-nowrap ${
+            mode === "viewer" ? "text-xl sm:text-3xl" : "text-[11px] sm:text-xs"
+          }`}
+        >
+          {BRAND_CONFIG.name}
+        </span>
+      </div>
+    ) : null;
+
   if (errored || !src) {
     return (
       <div
@@ -112,35 +134,47 @@ export function FlexImage({
     const useFramedSpotlight = orientation === "portrait" || effW < 500;
     return (
       <div
-        className={`relative w-full h-full overflow-hidden bg-[#281619] ${className}`}
+        data-protected-media="true"
+        onContextMenu={blockAction}
+        onDragStart={blockAction}
+        className={`protected-media relative w-full h-full overflow-hidden bg-[#281619] ${className}`}
       >
         {!loaded && (
           <div className="absolute inset-0 animate-pulse bg-gradient-to-r from-[#3A1B22] via-[#4C232D] to-[#3A1B22]" />
         )}
-        {/* Ambient blurred layer fills ultra-wide desktop & mobile edges gracefully without distortion */}
         <img
           src={src}
           alt=""
           aria-hidden="true"
+          draggable={false}
           loading={priority ? "eager" : "lazy"}
           decoding="async"
-          className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-45"
+          className="protected-media pointer-events-none absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-45"
         />
         <div className="absolute inset-0 bg-gradient-to-r from-[#241015]/80 via-[#241015]/35 to-transparent" />
         <img
           ref={imgRef}
           src={src}
           alt={alt}
+          draggable={false}
           loading={priority ? "eager" : "lazy"}
           fetchPriority={priority ? "high" : "auto"}
           decoding="async"
           onLoad={handleLoad}
           onError={() => setErrored(true)}
-          className={`relative z-[1] w-full h-full ${
+          onContextMenu={blockAction}
+          onDragStart={blockAction}
+          className={`protected-media relative z-[1] w-full h-full ${
             useFramedSpotlight
               ? "object-contain object-center md:object-right p-3 sm:p-6"
               : `object-cover ${focalClass}`
           }`}
+        />
+        {/* Transparent anti-save shield */}
+        <div
+          aria-hidden="true"
+          onContextMenu={blockAction}
+          className="absolute inset-0 z-[2]"
         />
       </div>
     );
@@ -149,7 +183,10 @@ export function FlexImage({
   if (mode === "viewer") {
     return (
       <div
-        className={`relative w-full h-full flex items-center justify-center ${className}`}
+        data-protected-media="true"
+        onContextMenu={blockAction}
+        onDragStart={blockAction}
+        className={`protected-media relative w-full h-full flex items-center justify-center ${className}`}
       >
         {!loaded && (
           <div className="absolute inset-0 animate-pulse bg-[#F4EFE4] rounded-xl" />
@@ -158,11 +195,15 @@ export function FlexImage({
           ref={imgRef}
           src={src}
           alt={alt}
+          draggable={false}
           decoding="async"
           onLoad={handleLoad}
           onError={() => setErrored(true)}
-          className="relative z-[1] max-w-full max-h-full w-auto h-auto object-contain"
+          onContextMenu={blockAction}
+          onDragStart={blockAction}
+          className="protected-media relative z-[1] max-w-full max-h-full w-auto h-auto object-contain"
         />
+        {WatermarkOverlay}
       </div>
     );
   }
@@ -170,7 +211,10 @@ export function FlexImage({
   if (mode === "masonry") {
     return (
       <div
-        className={`relative w-full overflow-hidden bg-white ${className}`}
+        data-protected-media="true"
+        onContextMenu={blockAction}
+        onDragStart={blockAction}
+        className={`protected-media relative w-full overflow-hidden bg-white ${className}`}
         style={{
           aspectRatio: `${Math.max(0.68, Math.min(1.45, ratio))}`,
         }}
@@ -182,26 +226,37 @@ export function FlexImage({
           ref={imgRef}
           src={src}
           alt={alt}
+          draggable={false}
           loading={priority ? "eager" : "lazy"}
           fetchPriority={priority ? "high" : "auto"}
           decoding="async"
           onLoad={handleLoad}
           onError={() => setErrored(true)}
-          className={`relative z-[1] w-full h-full transition-transform duration-500 ${
+          onContextMenu={blockAction}
+          onDragStart={blockAction}
+          className={`protected-media relative z-[1] w-full h-full transition-transform duration-500 ${
             isSmallStudioAsset
               ? "object-contain p-3 bg-white group-hover:scale-105"
               : `object-cover ${focalClass} group-hover:scale-105`
           }`}
+        />
+        {WatermarkOverlay}
+        <div
+          aria-hidden="true"
+          onContextMenu={blockAction}
+          className="absolute inset-0 z-[3]"
         />
       </div>
     );
   }
 
   // Default: "card" or "thumb"
-  // Always stays visible (never trapped at opacity-0 on cached SSR images)
   return (
     <div
-      className={`relative w-full h-full overflow-hidden ${
+      data-protected-media="true"
+      onContextMenu={blockAction}
+      onDragStart={blockAction}
+      className={`protected-media relative w-full h-full overflow-hidden ${
         isSmallStudioAsset ? "bg-white" : "bg-[#F6F1E7]"
       } ${className}`}
     >
@@ -212,16 +267,25 @@ export function FlexImage({
         ref={imgRef}
         src={src}
         alt={alt}
+        draggable={false}
         loading={priority ? "eager" : "lazy"}
         fetchPriority={priority ? "high" : "auto"}
         decoding="async"
         onLoad={handleLoad}
         onError={() => setErrored(true)}
-        className={`relative z-[1] w-full h-full transition-transform duration-500 ease-out ${
+        onContextMenu={blockAction}
+        onDragStart={blockAction}
+        className={`protected-media relative z-[1] w-full h-full transition-transform duration-500 ease-out ${
           isSmallStudioAsset || mode === "thumb"
             ? "object-contain p-2.5 sm:p-3.5 group-hover:scale-105"
             : `object-cover ${focalClass} group-hover:scale-105`
         }`}
+      />
+      {WatermarkOverlay}
+      <div
+        aria-hidden="true"
+        onContextMenu={blockAction}
+        className="absolute inset-0 z-[3]"
       />
     </div>
   );

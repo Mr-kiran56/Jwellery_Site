@@ -13,19 +13,31 @@ export async function POST(request: Request) {
     const folder = formData.get("folder") === "banners" ? "banners" : "products";
 
     if (!(file instanceof File)) {
-      return NextResponse.json({ error: "Missing image file." }, { status: 400 });
+      return NextResponse.json({ error: "Missing media file." }, { status: 400 });
     }
 
-    if (!file.type.startsWith("image/")) {
+    const isImage = file.type.startsWith("image/");
+    const isVideo =
+      file.type === "video/mp4" ||
+      file.type === "video/webm" ||
+      file.type === "video/quicktime" ||
+      /\.(mp4|webm|mov)$/i.test(file.name);
+
+    if (!isImage && !isVideo) {
       return NextResponse.json(
-        { error: "Only image files are allowed." },
+        { error: "Only image or MP4/WebM/MOV video files are allowed." },
         { status: 400 }
       );
     }
 
-    if (file.size > 15 * 1024 * 1024) {
+    const maxBytes = isVideo ? 40 * 1024 * 1024 : 15 * 1024 * 1024;
+    if (file.size > maxBytes) {
       return NextResponse.json(
-        { error: "Image must be smaller than 15 MB." },
+        {
+          error: isVideo
+            ? "Video must be smaller than 40 MB."
+            : "Image must be smaller than 15 MB.",
+        },
         { status: 400 }
       );
     }
@@ -34,11 +46,14 @@ export async function POST(request: Request) {
     const saved = await saveUploadedMedia(
       Buffer.from(arrayBuffer),
       file.name,
-      file.type,
+      file.type || (isVideo ? "video/mp4" : "image/webp"),
       folder
     );
 
-    return NextResponse.json(saved, { status: 201 });
+    return NextResponse.json(
+      { ...saved, media_type: isVideo ? "video" : "image" },
+      { status: 201 }
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Upload failed." },

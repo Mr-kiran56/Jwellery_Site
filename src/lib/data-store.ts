@@ -190,6 +190,8 @@ export interface UploadedImagePayload {
   image_url: string;
   storage_path: string;
   thumbnail_url?: string;
+  media_type?: "image" | "video";
+  poster_url?: string;
   width: number;
   height: number;
 }
@@ -202,6 +204,9 @@ export interface CreateProductInput {
   gender?: GenderType;
   description?: string;
   design_code?: string;
+  weight_grams?: string;
+  metal_color?: string;
+  purity?: string;
   is_featured?: boolean;
   is_active?: boolean;
   is_unclassified?: boolean;
@@ -242,6 +247,9 @@ export async function createProduct(
         design_code:
           input.design_code?.trim() ||
           `SW-${String(nextOrder).padStart(3, "0")}`,
+        weight_grams: input.weight_grams?.trim() ?? "",
+        metal_color: input.metal_color?.trim() ?? "",
+        purity: input.purity?.trim() ?? "",
         sort_order: nextOrder,
         is_featured: Boolean(input.is_featured),
         is_active: input.is_active ?? true,
@@ -259,6 +267,8 @@ export async function createProduct(
       image_url: img.image_url,
       storage_path: img.storage_path,
       thumbnail_url: img.thumbnail_url || img.image_url,
+      media_type: img.media_type || "image",
+      poster_url: img.poster_url || "",
       width: img.width || 800,
       height: img.height || 800,
       aspect_ratio: img.height ? Number((img.width / img.height).toFixed(3)) : 1,
@@ -294,6 +304,8 @@ export async function createProduct(
       image_url: img.image_url,
       storage_path: img.storage_path,
       thumbnail_url: img.thumbnail_url || img.image_url,
+      media_type: img.media_type || "image",
+      poster_url: img.poster_url || "",
       width: img.width || 800,
       height: img.height || 800,
       aspect_ratio: img.height ? Number((img.width / img.height).toFixed(3)) : 1,
@@ -313,6 +325,9 @@ export async function createProduct(
       description: input.description?.trim() ?? "",
       design_code:
         input.design_code?.trim() || `SW-${String(order).padStart(3, "0")}`,
+      weight_grams: input.weight_grams?.trim() ?? "",
+      metal_color: input.metal_color?.trim() ?? "",
+      purity: input.purity?.trim() ?? "",
       sort_order: order,
       is_featured: Boolean(input.is_featured),
       is_active: input.is_active ?? true,
@@ -346,6 +361,9 @@ export interface UpdateProductInput {
   gender?: GenderType;
   description?: string;
   design_code?: string;
+  weight_grams?: string;
+  metal_color?: string;
+  purity?: string;
   is_featured?: boolean;
   is_active?: boolean;
   is_unclassified?: boolean;
@@ -398,6 +416,18 @@ export async function updateProduct(
           patch.design_code !== undefined
             ? patch.design_code.trim()
             : existing.design_code,
+        weight_grams:
+          patch.weight_grams !== undefined
+            ? patch.weight_grams.trim()
+            : existing.weight_grams ?? "",
+        metal_color:
+          patch.metal_color !== undefined
+            ? patch.metal_color.trim()
+            : existing.metal_color ?? "",
+        purity:
+          patch.purity !== undefined
+            ? patch.purity.trim()
+            : existing.purity ?? "",
         is_featured:
           patch.is_featured !== undefined
             ? patch.is_featured
@@ -422,6 +452,8 @@ export async function updateProduct(
         image_url: img.image_url,
         storage_path: img.storage_path,
         thumbnail_url: img.thumbnail_url || img.image_url,
+        media_type: img.media_type || "image",
+        poster_url: img.poster_url || "",
         width: img.width || 800,
         height: img.height || 800,
         aspect_ratio: img.height ? Number((img.width / img.height).toFixed(3)) : 1,
@@ -457,6 +489,8 @@ export async function updateProduct(
             image_url: img.image_url,
             storage_path: img.storage_path,
             thumbnail_url: img.thumbnail_url || img.image_url,
+            media_type: img.media_type || "image",
+            poster_url: img.poster_url || "",
             width: img.width || 800,
             height: img.height || 800,
             aspect_ratio: img.height
@@ -490,6 +524,18 @@ export async function updateProduct(
         patch.design_code !== undefined
           ? patch.design_code.trim()
           : current.design_code,
+      weight_grams:
+        patch.weight_grams !== undefined
+          ? patch.weight_grams.trim()
+          : current.weight_grams ?? "",
+      metal_color:
+        patch.metal_color !== undefined
+          ? patch.metal_color.trim()
+          : current.metal_color ?? "",
+      purity:
+        patch.purity !== undefined
+          ? patch.purity.trim()
+          : current.purity ?? "",
       is_featured:
         patch.is_featured !== undefined
           ? patch.is_featured
@@ -554,6 +600,105 @@ export async function reorderProducts(orderedIds: string[]): Promise<void> {
     }
     db.products.sort((a, b) => a.sort_order - b.sort_order);
     await writeLocalDb(db);
+  });
+}
+
+export async function createCategory(input: {
+  name: string;
+  gender_rule?: "Ladies" | "Gents" | "Both";
+  description?: string;
+}): Promise<Category> {
+  const name = input.name.trim();
+  if (!name) throw new Error("Category name is required.");
+  const slug = slugify(name);
+  if (!slug) throw new Error("Invalid category name.");
+  const now = nowIso();
+  const rule = input.gender_rule || "Both";
+  const allowed_genders: GenderType[] =
+    rule === "Ladies"
+      ? ["Ladies"]
+      : rule === "Gents"
+      ? ["Gents"]
+      : ["Ladies", "Gents", "Both"];
+  const fixed_gender: GenderType | null = rule === "Both" ? null : rule;
+
+  if (isSupabaseAdminConfigured()) {
+    const sb = getSupabaseAdminClient()!;
+    const { data: existing } = await sb
+      .from("categories")
+      .select("sort_order")
+      .order("sort_order", { ascending: false })
+      .limit(1);
+    const nextOrder = ((existing?.[0]?.sort_order as number) || 0) + 1;
+    const { data, error } = await sb
+      .from("categories")
+      .insert({
+        slug,
+        name,
+        allowed_genders,
+        fixed_gender,
+        description: input.description?.trim() ?? "",
+        cover_image: "",
+        sort_order: nextOrder,
+        is_active: true,
+      })
+      .select()
+      .single();
+    if (error || !data)
+      throw new Error(error?.message || "Failed to add category.");
+    return data as Category;
+  }
+
+  return withWriteLock(async () => {
+    const db = await readLocalDb();
+    if (db.categories.some((c) => c.slug === slug)) {
+      throw new Error(`Category "${name}" already exists.`);
+    }
+    const nextOrder =
+      db.categories.reduce((m, c) => Math.max(m, c.sort_order), 0) + 1;
+    const cat: Category = {
+      id: crypto.randomUUID(),
+      slug,
+      name,
+      allowed_genders,
+      fixed_gender,
+      description: input.description?.trim() ?? "",
+      cover_image: "",
+      sort_order: nextOrder,
+      is_active: true,
+      created_at: now,
+      updated_at: now,
+    };
+    db.categories.push(cat);
+    await writeLocalDb(db);
+    return cat;
+  });
+}
+
+export async function deleteCategory(id: string): Promise<boolean> {
+  if (isSupabaseAdminConfigured()) {
+    const sb = getSupabaseAdminClient()!;
+    const { error } = await sb.from("categories").delete().eq("id", id);
+    if (error) throw new Error(error.message);
+    return true;
+  }
+
+  return withWriteLock(async () => {
+    const db = await readLocalDb();
+    const before = db.categories.length;
+    db.categories = db.categories.filter((c) => c.id !== id);
+    db.subcategories = db.subcategories.filter((s) => s.category_id !== id);
+    db.product_types = db.product_types.filter((t) => t.category_id !== id);
+    for (const p of db.products) {
+      if (p.category_id === id) {
+        p.category_id = null;
+        p.subcategory_id = null;
+        p.product_type_id = null;
+        p.is_unclassified = true;
+      }
+    }
+    await writeLocalDb(db);
+    return db.categories.length < before;
   });
 }
 
@@ -885,8 +1030,18 @@ export async function saveUploadedMedia(
     .replace(/[^a-zA-Z0-9_-]+/g, "-")
     .slice(0, 48) || "jewellery";
   const ext = path.extname(originalName).toLowerCase() || ".webp";
-  const allowedExts = new Set([".jpg", ".jpeg", ".png", ".webp", ".avif"]);
-  const finalExt = allowedExts.has(ext) ? ext : ".webp";
+  const allowedExts = new Set([
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".webp",
+    ".avif",
+    ".mp4",
+    ".webm",
+    ".mov",
+  ]);
+  const isVideo = contentType.startsWith("video/") || [".mp4", ".webm", ".mov"].includes(ext);
+  const finalExt = allowedExts.has(ext) ? ext : isVideo ? ".mp4" : ".webp";
   const filename = `${Date.now()}-${crypto.randomBytes(4).toString("hex")}-${safeBase}${finalExt}`;
   const storagePath = `${folder}/${filename}`;
 

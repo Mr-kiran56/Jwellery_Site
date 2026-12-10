@@ -1,15 +1,23 @@
 "use client";
 
 import React, { useState } from "react";
-import { CheckCircle2, ImagePlus, Loader2, Trash2, UploadCloud } from "lucide-react";
+import {
+  CheckCircle2,
+  Film,
+  ImagePlus,
+  Loader2,
+  Trash2,
+  UploadCloud,
+} from "lucide-react";
 import { prepareImageForUpload, type PreparedImage } from "@/lib/client-image";
 import { resolveGenderForCategory } from "@/lib/category-rules";
-import type { GenderType } from "@/lib/types";
+import type { GenderType, MediaType } from "@/lib/types";
 import { useCatalogue } from "@/components/CatalogueProvider";
 
 interface QueuedFile extends PreparedImage {
   id: string;
   suggestedName: string;
+  mediaType: MediaType;
 }
 
 function cleanNameFromFile(fileName: string): string {
@@ -39,6 +47,9 @@ export function AdminUploadPanel({
   const [subcategoryId, setSubcategoryId] = useState("");
   const [productTypeId, setProductTypeId] = useState("");
   const [gender, setGender] = useState<GenderType>("Ladies");
+  const [purity, setPurity] = useState("22KT (916)");
+  const [weightGrams, setWeightGrams] = useState("");
+  const [metalColor, setMetalColor] = useState("Yellow Gold");
   const [description, setDescription] = useState("");
   const [isFeatured, setIsFeatured] = useState(false);
 
@@ -74,18 +85,36 @@ export function AdminUploadPanel({
     try {
       const preparedList: QueuedFile[] = [];
       for (const file of files) {
+        const isVideo =
+          file.type.startsWith("video/") ||
+          /\.(mp4|webm|mov)$/i.test(file.name);
+        if (isVideo) {
+          preparedList.push({
+            file,
+            previewUrl: URL.createObjectURL(file),
+            width: 1080,
+            height: 1080,
+            id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            suggestedName: cleanNameFromFile(file.name),
+            mediaType: "video",
+          });
+          // Switch to multi-angle mode automatically when a video is added alongside images
+          setUploadMode("multi-image");
+          continue;
+        }
         if (!file.type.startsWith("image/")) continue;
         const prepared = await prepareImageForUpload(file);
         preparedList.push({
           ...prepared,
           id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
           suggestedName: cleanNameFromFile(file.name),
+          mediaType: "image",
         });
       }
       setQueue((prev) => [...prev, ...preparedList]);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to prepare selected images."
+        err instanceof Error ? err.message : "Failed to prepare selected media."
       );
     } finally {
       setPreparing(false);
@@ -95,11 +124,11 @@ export function AdminUploadPanel({
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
     if (queue.length === 0) {
-      setError("Please select at least one jewellery image.");
+      setError("Please select at least one jewellery photo or video.");
       return;
     }
     if (uploadMode === "multi-image" && !singleProductName.trim()) {
-      setError("Please enter a product name for this multi-image design.");
+      setError("Please enter a product name for this multi-angle design.");
       return;
     }
 
@@ -112,14 +141,19 @@ export function AdminUploadPanel({
         image_url: string;
         storage_path: string;
         thumbnail_url: string;
+        media_type: MediaType;
+        poster_url?: string;
         width: number;
         height: number;
         suggestedName: string;
       }> = [];
 
+      let firstImageUrl = "";
       for (let i = 0; i < queue.length; i++) {
         const item = queue[i];
-        setProgressText(`Uploading image ${i + 1} of ${queue.length}...`);
+        setProgressText(
+          `Uploading ${item.mediaType === "video" ? "video" : "image"} ${i + 1} of ${queue.length}...`
+        );
         const fd = new FormData();
         fd.append("file", item.file);
         fd.append("folder", "products");
@@ -131,19 +165,38 @@ export function AdminUploadPanel({
         const upData = (await upRes.json()) as {
           image_url: string;
           storage_path: string;
+          media_type?: MediaType;
         };
+        if (item.mediaType === "image" && !firstImageUrl) {
+          firstImageUrl = upData.image_url;
+        }
         uploadedAssets.push({
           image_url: upData.image_url,
           storage_path: upData.storage_path,
-          thumbnail_url: upData.image_url,
+          thumbnail_url:
+            item.mediaType === "video"
+              ? firstImageUrl || upData.image_url
+              : upData.image_url,
+          media_type: item.mediaType,
+          poster_url: item.mediaType === "video" ? firstImageUrl : "",
           width: item.width,
           height: item.height,
           suggestedName: item.suggestedName,
         });
       }
 
+      // Ensure video poster uses first uploaded image if image appeared after video
+      if (firstImageUrl) {
+        for (const a of uploadedAssets) {
+          if (a.media_type === "video" && !a.poster_url) {
+            a.poster_url = firstImageUrl;
+            a.thumbnail_url = firstImageUrl;
+          }
+        }
+      }
+
       if (uploadMode === "multi-image") {
-        setProgressText("Creating multi-image product...");
+        setProgressText("Creating multi-angle product...");
         const res = await fetch("/api/products", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -153,6 +206,9 @@ export function AdminUploadPanel({
             subcategory_id: subcategoryId || null,
             product_type_id: productTypeId || null,
             gender,
+            purity: purity.trim(),
+            weight_grams: weightGrams.trim(),
+            metal_color: metalColor.trim(),
             description: description.trim(),
             is_featured: isFeatured,
             is_active: true,
@@ -164,7 +220,9 @@ export function AdminUploadPanel({
           const d = (await res.json()) as { error?: string };
           throw new Error(d.error || "Failed to save product.");
         }
-        setSuccessMsg(`Published "${singleProductName.trim()}" with ${uploadedAssets.length} photos.`);
+        setSuccessMsg(
+          `Published "${singleProductName.trim()}" with ${uploadedAssets.length} media item(s).`
+        );
       } else {
         for (let i = 0; i < uploadedAssets.length; i++) {
           const asset = uploadedAssets[i];
@@ -180,6 +238,9 @@ export function AdminUploadPanel({
               subcategory_id: subcategoryId || null,
               product_type_id: productTypeId || null,
               gender,
+              purity: purity.trim(),
+              weight_grams: weightGrams.trim(),
+              metal_color: metalColor.trim(),
               description: description.trim(),
               is_featured: isFeatured,
               is_active: true,
@@ -200,6 +261,7 @@ export function AdminUploadPanel({
       queue.forEach((q) => URL.revokeObjectURL(q.previewUrl));
       setQueue([]);
       setSingleProductName("");
+      setWeightGrams("");
       setDescription("");
       setProgressText("");
       await onUploaded();
@@ -218,11 +280,11 @@ export function AdminUploadPanel({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#FAF8F3] pb-4">
         <div>
           <h2 className="font-display text-xl font-semibold text-[#282522]">
-            Upload Jewellery Designs
+            Upload Jewellery Designs &amp; Videos
           </h2>
           <p className="text-xs text-[#282522]/65">
-            Select multiple photos at once. Images are automatically optimized
-            and measured for responsive display.
+            Upload multiple angle photos + an MP4/WebM showcase video together,
+            or batch-upload multiple designs at once.
           </p>
         </div>
 
@@ -248,7 +310,7 @@ export function AdminUploadPanel({
                 : "text-[#282522]"
             }`}
           >
-            1 Product (Multiple Angles)
+            1 Product (Angles + Video)
           </button>
         </div>
       </div>
@@ -281,15 +343,15 @@ export function AdminUploadPanel({
         )}
         <p className="mt-3 text-sm font-medium text-[#282522]">
           {preparing
-            ? "Optimizing selected images..."
-            : "Click to choose or drag & drop multiple jewellery photos"}
+            ? "Preparing selected media..."
+            : "Click to choose or drag & drop jewellery photos and MP4/WebM videos"}
         </p>
         <p className="mt-1 text-xs text-[#8A6D3B]">
-          Supports JPG, PNG, WebP · Portrait, Square &amp; Landscape
+          Photos: JPG, PNG, WebP · Videos: MP4, WebM, MOV (for multi-angle view)
         </p>
         <input
           type="file"
-          accept="image/*"
+          accept="image/*,video/mp4,video/webm,video/quicktime"
           multiple
           onChange={(e) =>
             handleFilesSelected(Array.from(e.target.files || []))
@@ -298,11 +360,11 @@ export function AdminUploadPanel({
         />
       </label>
 
-      {/* Selected Images Preview Grid */}
+      {/* Selected Media Preview Grid */}
       {queue.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-center justify-between text-xs font-medium text-[#641E2B]">
-            <span>{queue.length} photo(s) ready to publish</span>
+            <span>{queue.length} file(s) ready to publish</span>
             <button
               type="button"
               onClick={() => {
@@ -320,12 +382,21 @@ export function AdminUploadPanel({
                 key={item.id}
                 className="flex items-center gap-3 rounded-xl border border-[#B79555]/30 bg-[#FAF8F3]/50 p-2.5"
               >
-                <div className="relative h-16 w-16 shrink-0 rounded-lg overflow-hidden bg-white border border-[#B79555]/20">
-                  <img
-                    src={item.previewUrl}
-                    alt={item.suggestedName}
-                    className="w-full h-full object-contain p-1"
-                  />
+                <div className="relative h-16 w-16 shrink-0 rounded-lg overflow-hidden bg-white border border-[#B79555]/20 flex items-center justify-center">
+                  {item.mediaType === "video" ? (
+                    <div className="flex flex-col items-center justify-center text-[#641E2B]">
+                      <Film className="w-6 h-6" />
+                      <span className="text-[9px] font-semibold uppercase mt-0.5">
+                        Video
+                      </span>
+                    </div>
+                  ) : (
+                    <img
+                      src={item.previewUrl}
+                      alt={item.suggestedName}
+                      className="w-full h-full object-contain p-1"
+                    />
+                  )}
                 </div>
                 <div className="flex-1 min-w-0">
                   {uploadMode === "per-image" ? (
@@ -350,7 +421,9 @@ export function AdminUploadPanel({
                     </p>
                   )}
                   <p className="mt-1 text-[10px] text-[#8A6D3B]">
-                    {item.width} × {item.height} px
+                    {item.mediaType === "video"
+                      ? `${(item.file.size / (1024 * 1024)).toFixed(1)} MB Video`
+                      : `${item.width} × ${item.height} px`}
                   </p>
                 </div>
                 <button
@@ -374,13 +447,13 @@ export function AdminUploadPanel({
         {uploadMode === "multi-image" && (
           <div className="sm:col-span-2 lg:col-span-4">
             <label className="block text-xs font-medium text-[#282522] mb-1">
-              Product Name (applies to all selected angles)
+              Product Name (applies to all selected angles &amp; video)
             </label>
             <input
               type="text"
               value={singleProductName}
               onChange={(e) => setSingleProductName(e.target.value)}
-              placeholder="e.g., Royal Kundan Bridal Bangle Pair"
+              placeholder="e.g., Arch Solitaire Clasp 18KT Gold Bangle"
               className="w-full rounded-xl border border-[#B79555]/40 px-3.5 py-2.5 text-sm focus:border-[#641E2B] focus:outline-none"
             />
           </div>
@@ -388,7 +461,7 @@ export function AdminUploadPanel({
 
         <div>
           <label className="block text-xs font-medium text-[#282522] mb-1">
-            Main Category (9 Primary)
+            Main Category ({snapshot.categories.length})
           </label>
           <select
             value={categoryId}
@@ -428,14 +501,14 @@ export function AdminUploadPanel({
 
         <div>
           <label className="block text-xs font-medium text-[#282522] mb-1">
-            Product Type
+            Product Type / Style
           </label>
           <select
             value={productTypeId}
             onChange={(e) => setProductTypeId(e.target.value)}
             className="w-full rounded-xl border border-[#B79555]/40 bg-white px-3 py-2.5 text-sm focus:border-[#641E2B] focus:outline-none"
           >
-            <option value="">Select Type</option>
+            <option value="">Select Style</option>
             {availableTypes.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
@@ -462,6 +535,46 @@ export function AdminUploadPanel({
               </option>
             ))}
           </select>
+        </div>
+      </div>
+
+      {/* Indian Jewellery Specs (Purity, Weight, Metal Color — No Pricing) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div>
+          <label className="block text-xs font-medium text-[#282522] mb-1">
+            Gold Purity (Optional)
+          </label>
+          <input
+            type="text"
+            value={purity}
+            onChange={(e) => setPurity(e.target.value)}
+            placeholder="e.g., 22KT (916) or 18KT (750)"
+            className="w-full rounded-xl border border-[#B79555]/40 px-3.5 py-2 text-sm focus:border-[#641E2B] focus:outline-none"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-[#282522] mb-1">
+            Approx. Weight (Optional)
+          </label>
+          <input
+            type="text"
+            value={weightGrams}
+            onChange={(e) => setWeightGrams(e.target.value)}
+            placeholder="e.g., 14.20 g"
+            className="w-full rounded-xl border border-[#B79555]/40 px-3.5 py-2 text-sm focus:border-[#641E2B] focus:outline-none"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-[#282522] mb-1">
+            Metal Color / Finish (Optional)
+          </label>
+          <input
+            type="text"
+            value={metalColor}
+            onChange={(e) => setMetalColor(e.target.value)}
+            placeholder="e.g., Yellow Gold, Rose Gold, Two-Tone"
+            className="w-full rounded-xl border border-[#B79555]/40 px-3.5 py-2 text-sm focus:border-[#641E2B] focus:outline-none"
+          />
         </div>
       </div>
 

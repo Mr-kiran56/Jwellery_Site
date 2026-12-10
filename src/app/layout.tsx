@@ -5,6 +5,7 @@ import { isAdminAuthenticated } from "@/lib/auth";
 import { getCatalogueSnapshot } from "@/lib/data-store";
 import { AdminEditModal } from "@/components/AdminEditModal";
 import { CatalogueProvider } from "@/components/CatalogueProvider";
+import { ContentProtection } from "@/components/ContentProtection";
 import { FavouritesDrawer } from "@/components/FavouritesDrawer";
 import { Footer } from "@/components/Footer";
 import { Navbar } from "@/components/Navbar";
@@ -55,6 +56,7 @@ export default async function RootLayout({
           initialIsAdmin={isAdmin}
         >
           <SplashScreen />
+          <ContentProtection />
           <Navbar />
           <main className="flex-1">{children}</main>
           <Footer />
