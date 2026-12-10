@@ -192,10 +192,13 @@ export function ProductCard({
             </p>
           )}
         </div>
-        <div className="mt-2.5 pt-2 border-t border-[#B79555]/15 flex items-center justify-between text-[11px] text-[#282522]/55">
-          <span>Code: {product.design_code}</span>
-          <span className="text-[#641E2B] font-medium group-hover:translate-x-0.5 transition-transform">
-            View Design →
+        <div className="mt-2.5 pt-2 border-t border-[#B79555]/15 flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px] text-[#282522]/60">
+          <span className="truncate whitespace-nowrap">
+            <span className="hidden sm:inline">Code: </span>
+            {product.design_code}
+          </span>
+          <span className="shrink-0 whitespace-nowrap rounded-full border border-[#B79555]/50 bg-[#FAF8F3] px-2.5 py-0.5 text-[10px] sm:text-[11px] font-medium text-[#641E2B] group-hover:bg-[#641E2B] group-hover:border-[#641E2B] group-hover:text-white transition-colors">
+            View Design
           </span>
         </div>
       </div>
