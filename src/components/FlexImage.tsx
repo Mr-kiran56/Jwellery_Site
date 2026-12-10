@@ -20,7 +20,7 @@ interface FlexImageProps {
 /**
  * Flexible Jewellery Image Renderer
  * - Handles already-cached SSR images immediately via imgRef.complete.
- * - Adapts framing to portrait, landscape, and square assets without distortion.
+ * - Scales studio & lifestyle photos cleanly to fill their stage without tiny postage-stamp gaps or distortion.
  * - Applies anti-save, anti-drag, anti-callout protection + subtle brand watermark.
  */
 export function FlexImage({
@@ -63,10 +63,6 @@ export function FlexImage({
   const orientation: ImageOrientation =
     propOrientation ??
     (ratio > 1.12 ? "landscape" : ratio < 0.88 ? "portrait" : "square");
-
-  const isSmallStudioAsset =
-    (naturalDims.w > 0 && naturalDims.w <= 320 && naturalDims.h <= 320) ||
-    (width !== undefined && width <= 320 && height !== undefined && height <= 320);
 
   const focalClass =
     focalPoint === "top"
@@ -170,7 +166,6 @@ export function FlexImage({
               : `object-cover ${focalClass}`
           }`}
         />
-        {/* Transparent anti-save shield */}
         <div
           aria-hidden="true"
           onContextMenu={blockAction}
@@ -201,7 +196,7 @@ export function FlexImage({
           onError={() => setErrored(true)}
           onContextMenu={blockAction}
           onDragStart={blockAction}
-          className="protected-media relative z-[1] max-w-full max-h-full w-auto h-auto object-contain"
+          className="protected-media relative z-[1] w-full h-full object-contain"
         />
         {WatermarkOverlay}
       </div>
@@ -234,11 +229,7 @@ export function FlexImage({
           onError={() => setErrored(true)}
           onContextMenu={blockAction}
           onDragStart={blockAction}
-          className={`protected-media relative z-[1] w-full h-full transition-transform duration-500 ${
-            isSmallStudioAsset
-              ? "object-contain p-3 bg-white group-hover:scale-105"
-              : `object-cover ${focalClass} group-hover:scale-105`
-          }`}
+          className={`protected-media relative z-[1] w-full h-full object-cover ${focalClass} group-hover:scale-105 transition-transform duration-500`}
         />
         {WatermarkOverlay}
         <div
@@ -250,15 +241,13 @@ export function FlexImage({
     );
   }
 
-  // Default: "card" or "thumb"
+  // Default: "card" or "thumb" -> full-bleed clean edge-to-edge framing
   return (
     <div
       data-protected-media="true"
       onContextMenu={blockAction}
       onDragStart={blockAction}
-      className={`protected-media relative w-full h-full overflow-hidden ${
-        isSmallStudioAsset ? "bg-white" : "bg-[#F6F1E7]"
-      } ${className}`}
+      className={`protected-media relative w-full h-full overflow-hidden bg-[#F6F1E7] ${className}`}
     >
       {!loaded && (
         <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-[#F2EBD9] via-[#FAF8F3] to-[#EFE6D5]" />
@@ -275,11 +264,7 @@ export function FlexImage({
         onError={() => setErrored(true)}
         onContextMenu={blockAction}
         onDragStart={blockAction}
-        className={`protected-media relative z-[1] w-full h-full transition-transform duration-500 ease-out ${
-          isSmallStudioAsset || mode === "thumb"
-            ? "object-contain p-2.5 sm:p-3.5 group-hover:scale-105"
-            : `object-cover ${focalClass} group-hover:scale-105`
-        }`}
+        className={`protected-media relative z-[1] w-full h-full transition-transform duration-500 ease-out object-cover ${focalClass} group-hover:scale-105`}
       />
       {WatermarkOverlay}
       <div

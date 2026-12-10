@@ -9,7 +9,6 @@ import { ContentProtection } from "@/components/ContentProtection";
 import { FavouritesDrawer } from "@/components/FavouritesDrawer";
 import { Footer } from "@/components/Footer";
 import { Navbar } from "@/components/Navbar";
-import { ProductViewerModal } from "@/components/ProductViewerModal";
 import { SplashScreen } from "@/components/SplashScreen";
 import "./globals.css";
 
@@ -60,7 +59,6 @@ export default async function RootLayout({
           <Navbar />
           <main className="flex-1">{children}</main>
           <Footer />
-          <ProductViewerModal />
           <FavouritesDrawer />
           <AdminEditModal />
         </CatalogueProvider>

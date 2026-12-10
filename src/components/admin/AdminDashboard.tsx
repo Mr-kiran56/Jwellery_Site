@@ -339,8 +339,8 @@ export function AdminDashboard({
                   key={product.id}
                   className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3"
                 >
-                  <div
-                    onClick={() => openProductViewer(product, 0)}
+                  <Link
+                    href={`/product/${product.id}`}
                     className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer"
                   >
                     <div className="h-14 w-14 shrink-0 rounded-xl overflow-hidden bg-[#FAF8F3] border border-[#B79555]/25">
@@ -376,7 +376,7 @@ export function AdminDashboard({
                         {product.images.length} image(s)
                       </p>
                     </div>
-                  </div>
+                  </Link>
 
                   <div className="flex items-center gap-1.5 self-end sm:self-center">
                     <button

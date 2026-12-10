@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { Heart, Pencil, Play, Sparkles, Trash2 } from "lucide-react";
 import { useCatalogue } from "./CatalogueProvider";
 import { FlexImage } from "./FlexImage";
@@ -16,7 +17,6 @@ export function ProductCard({
   const {
     snapshot,
     isAdmin,
-    openProductViewer,
     openAdminEdit,
     refreshCatalogue,
     favouriteIds,
@@ -34,6 +34,7 @@ export function ProductCard({
   const isFavourite = favouriteIds.includes(product.id);
 
   const handleDelete = async (e: React.MouseEvent) => {
+    e.preventDefault();
     e.stopPropagation();
     if (!window.confirm(`Delete "${product.name}" from the catalogue?`)) return;
     const res = await fetch(`/api/products/${product.id}`, {
@@ -47,8 +48,8 @@ export function ProductCard({
   const isPortrait = primaryImage?.orientation === "portrait";
 
   return (
-    <article
-      onClick={() => openProductViewer(product, 0)}
+    <Link
+      href={`/product/${product.id}`}
       className="group relative flex flex-col bg-white rounded-xl sm:rounded-2xl border border-[#B79555]/20 shadow-[0_2px_12px_rgba(40,37,34,0.04)] hover:shadow-[0_10px_30px_rgba(100,30,43,0.09)] hover:border-[#B79555]/50 transition-all duration-300 cursor-pointer overflow-hidden"
     >
       {/* Image Container */}
@@ -92,6 +93,7 @@ export function ProductCard({
           type="button"
           aria-label={isFavourite ? "Remove from wishlist" : "Save to wishlist"}
           onClick={(e) => {
+            e.preventDefault();
             e.stopPropagation();
             toggleFavourite(product.id);
           }}
@@ -124,7 +126,10 @@ export function ProductCard({
         {/* Admin-Only Quick Action Controls (Hidden for Public Viewers) */}
         {isAdmin && (
           <div
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
             className="absolute bottom-2.5 right-2.5 z-20 flex items-center gap-1.5"
           >
             <button
@@ -194,6 +199,6 @@ export function ProductCard({
           </span>
         </div>
       </div>
-    </article>
+    </Link>
   );
 }

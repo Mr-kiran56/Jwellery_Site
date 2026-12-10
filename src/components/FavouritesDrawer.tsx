@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { Check, Copy, Heart, Shield, Trash2, X } from "lucide-react";
 import { useCatalogue } from "./CatalogueProvider";
 import { FlexImage } from "./FlexImage";
@@ -15,7 +16,6 @@ export function FavouritesDrawer() {
     clearFavourites,
     favouritesDrawerOpen,
     setFavouritesDrawerOpen,
-    openProductViewer,
   } = useCatalogue();
 
   const [copied, setCopied] = useState(false);
@@ -102,12 +102,10 @@ export function FavouritesDrawer() {
             </div>
           ) : (
             savedProducts.map((product) => (
-              <div
+              <Link
                 key={product.id}
-                onClick={() => {
-                  setFavouritesDrawerOpen(false);
-                  openProductViewer(product, 0);
-                }}
+                href={`/product/${product.id}`}
+                onClick={() => setFavouritesDrawerOpen(false)}
                 className="flex items-center gap-3 rounded-xl bg-white p-2.5 border border-[#B79555]/20 hover:border-[#641E2B]/40 cursor-pointer transition-colors"
               >
                 <div className="h-16 w-16 shrink-0 rounded-lg overflow-hidden bg-white border border-[#FAF8F3]">
@@ -132,6 +130,7 @@ export function FavouritesDrawer() {
                   type="button"
                   aria-label="Remove from wishlist"
                   onClick={(e) => {
+                    e.preventDefault();
                     e.stopPropagation();
                     toggleFavourite(product.id);
                   }}
@@ -139,7 +138,7 @@ export function FavouritesDrawer() {
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
-              </div>
+              </Link>
             ))
           )}
         </div>

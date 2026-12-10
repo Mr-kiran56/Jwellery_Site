@@ -321,7 +321,7 @@ export function ProductViewerModal() {
 
     return (
       <div
-        className="w-full h-full flex items-center justify-center transition-transform duration-150 ease-out p-3 sm:p-5"
+        className="w-full h-full flex items-center justify-center transition-transform duration-150 ease-out"
         style={{
           transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
         }}
@@ -400,7 +400,7 @@ export function ProductViewerModal() {
               onTouchStart={handleTouchStart}
               onTouchMove={handleTouchMove}
               onTouchEnd={handleTouchEnd}
-              className={`relative h-[380px] sm:h-[460px] lg:h-[520px] w-full overflow-hidden rounded-2xl bg-white border border-[#B79555]/25 flex items-center justify-center select-none touch-pan-y ${
+              className={`relative aspect-square w-full max-w-[520px] max-h-[420px] sm:max-h-[500px] lg:max-h-[520px] mx-auto overflow-hidden rounded-2xl bg-white border border-[#B79555]/25 flex items-center justify-center select-none touch-pan-y ${
                 isVideo
                   ? ""
                   : zoom > 1

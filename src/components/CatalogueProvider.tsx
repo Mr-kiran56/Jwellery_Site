@@ -35,6 +35,7 @@ interface CatalogueContextValue {
   toggleFavourite: (productId: string) => void;
   clearFavourites: () => void;
   recentlyViewedIds: string[];
+  recordRecentlyViewed: (productId: string) => void;
   favouritesDrawerOpen: boolean;
   setFavouritesDrawerOpen: (open: boolean) => void;
 }
@@ -77,6 +78,10 @@ export function CatalogueProvider({
       setSnapshot(data);
     }
   }, [isAdmin]);
+
+  const recordRecentlyViewed = useCallback((productId: string) => {
+    setRecentlyViewedIds(pushRecentlyViewedId(productId));
+  }, []);
 
   const openProductViewer = useCallback((product: Product, imageIndex = 0) => {
     setActiveProduct(product);
@@ -135,6 +140,7 @@ export function CatalogueProvider({
       toggleFavourite,
       clearFavourites,
       recentlyViewedIds,
+      recordRecentlyViewed,
       favouritesDrawerOpen,
       setFavouritesDrawerOpen,
     }),
@@ -155,6 +161,7 @@ export function CatalogueProvider({
       toggleFavourite,
       clearFavourites,
       recentlyViewedIds,
+      recordRecentlyViewed,
       favouritesDrawerOpen,
     ]
   );

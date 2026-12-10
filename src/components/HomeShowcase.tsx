@@ -311,10 +311,9 @@ export function HomeShowcase() {
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
             {recentlyViewed.map((item) => (
-              <button
+              <Link
                 key={item.id}
-                type="button"
-                onClick={() => openProductViewer(item, 0)}
+                href={`/product/${item.id}`}
                 className="group text-left rounded-xl border border-[#B79555]/25 bg-white p-2 hover:border-[#641E2B]/50 transition-all"
               >
                 <div className="aspect-square rounded-lg overflow-hidden">
@@ -329,7 +328,7 @@ export function HomeShowcase() {
                 <p className="mt-2 text-xs font-medium text-[#282522] truncate group-hover:text-[#641E2B]">
                   {item.name}
                 </p>
-              </button>
+              </Link>
             ))}
           </div>
         </section>
