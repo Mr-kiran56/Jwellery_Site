@@ -11,6 +11,7 @@ import {
   Sparkles,
   Upload,
 } from "lucide-react";
+import { scoreProductMatch } from "@/lib/search-engine";
 import { useCatalogue } from "./CatalogueProvider";
 import { CategoryIcon } from "./CategoryIcon";
 import { ProductCard } from "./ProductCard";
@@ -43,8 +44,12 @@ export function CatalogueBrowser({
   );
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [featuredOnly, setFeaturedOnly] = useState(initialFeaturedOnly);
-  const [sortBy, setSortBy] = useState<"curated" | "newest" | "name">("curated");
+  const [sortBy, setSortBy] = useState<"featured" | "newest" | "name">("featured");
   const [catMenuOpen, setCatMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setSearchQuery(initialSearch);
+  }, [initialSearch]);
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
 
   const catMenuRef = useRef<HTMLDivElement>(null);
@@ -121,56 +126,68 @@ export function CatalogueBrowser({
   }, [activeCategory, activeSubcategory, snapshot.product_types]);
 
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim();
+    const lookup = {
+      categories: snapshot.categories,
+      subcategories: snapshot.subcategories,
+      productTypes: snapshot.product_types,
+    };
 
-    const list = snapshot.products.filter((p) => {
-      if (!p.is_active && !isAdmin) return false;
-      if (p.is_unclassified && !isAdmin && !q) return false;
-      if (activeCategory && p.category_id !== activeCategory.id) return false;
+    const matched: Array<{ product: (typeof snapshot.products)[number]; score: number }> = [];
+
+    for (const p of snapshot.products) {
+      if (!p.is_active && !isAdmin) continue;
+      if (p.is_unclassified && !isAdmin && !q) continue;
+      if (activeCategory && p.category_id !== activeCategory.id) continue;
       if (activeSubcategory && p.subcategory_id !== activeSubcategory.id)
-        return false;
-      if (selectedTypeId && p.product_type_id !== selectedTypeId) return false;
-      if (featuredOnly && !p.is_featured) return false;
+        continue;
+      if (selectedTypeId && p.product_type_id !== selectedTypeId) continue;
+      if (featuredOnly && !p.is_featured) continue;
 
       if (selectedGender !== "All") {
         if (selectedGender === "Ladies") {
-          if (p.gender !== "Ladies" && p.gender !== "Both") return false;
+          if (p.gender !== "Ladies" && p.gender !== "Both") continue;
         } else if (selectedGender === "Gents") {
-          if (p.gender !== "Gents" && p.gender !== "Both") return false;
+          if (p.gender !== "Gents" && p.gender !== "Both") continue;
         } else if (p.gender !== selectedGender) {
-          return false;
+          continue;
         }
       }
 
       if (q) {
-        const catName =
-          snapshot.categories
-            .find((c) => c.id === p.category_id)
-            ?.name.toLowerCase() || "";
-        const subName =
-          snapshot.subcategories
-            .find((s) => s.id === p.subcategory_id)
-            ?.name.toLowerCase() || "";
-        const hay = `${p.name} ${p.description} ${p.design_code} ${catName} ${subName}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        const score = scoreProductMatch(p, q, lookup);
+        if (score <= 0) continue;
+        matched.push({ product: p, score });
+      } else {
+        matched.push({ product: p, score: 1 });
       }
+    }
 
-      return true;
-    });
+    if (q) {
+      matched.sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        return a.product.sort_order - b.product.sort_order;
+      });
+      return matched.map((m) => m.product);
+    }
 
-    const sorted = [...list];
+    const sorted = matched.map((m) => m.product);
     if (sortBy === "newest") {
       sorted.sort((a, b) => b.created_at.localeCompare(a.created_at));
     } else if (sortBy === "name") {
       sorted.sort((a, b) => a.name.localeCompare(b.name));
     } else {
-      sorted.sort((a, b) => a.sort_order - b.sort_order);
+      sorted.sort((a, b) => {
+        if (a.is_featured !== b.is_featured) return a.is_featured ? -1 : 1;
+        return a.sort_order - b.sort_order;
+      });
     }
     return sorted;
   }, [
     snapshot.products,
     snapshot.categories,
     snapshot.subcategories,
+    snapshot.product_types,
     isAdmin,
     activeCategory,
     activeSubcategory,
@@ -429,8 +446,8 @@ export function CatalogueBrowser({
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 text-[#8A6D3B]" />
                 <span>
-                  {sortBy === "curated"
-                    ? "Curated Order"
+                  {sortBy === "featured"
+                    ? "Featured"
                     : sortBy === "newest"
                     ? "Latest Arrivals"
                     : "Name (A–Z)"}
@@ -446,7 +463,7 @@ export function CatalogueBrowser({
                 <div className="absolute right-0 top-full mt-2 z-30 w-48 rounded-2xl border border-[#B79555]/35 bg-white p-1.5 shadow-2xl">
                   {(
                     [
-                      { id: "curated", label: "Curated Order" },
+                      { id: "featured", label: "Featured" },
                       { id: "newest", label: "Latest Arrivals" },
                       { id: "name", label: "Name (A–Z)" },
                     ] as const

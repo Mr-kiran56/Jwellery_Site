@@ -84,6 +84,60 @@ function getTouchDistance(t1: React.Touch, t2: React.Touch): number {
   return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
 }
 
+function AutoPlayProductVideo({
+  src,
+  poster,
+}: {
+  src: string;
+  poster?: string;
+}) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+
+    el.muted = true;
+    el.play().catch(() => {});
+
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            el.muted = true;
+            el.play().catch(() => {});
+          } else {
+            el.pause();
+          }
+        }
+      },
+      { threshold: 0.3 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [src]);
+
+  return (
+    <video
+      ref={videoRef}
+      key={src}
+      src={src}
+      poster={poster || undefined}
+      autoPlay
+      muted
+      loop
+      playsInline
+      preload="auto"
+      controls
+      controlsList="nodownload noplaybackrate"
+      disablePictureInPicture
+      onContextMenu={(e) => e.preventDefault()}
+      className="protected-media w-full h-full object-contain"
+    />
+  );
+}
+
 export function ProductDetailView({ product }: { product: Product }) {
   const router = useRouter();
   const {
@@ -312,16 +366,9 @@ export function ProductDetailView({ product }: { product: Product }) {
           onContextMenu={(e) => e.preventDefault()}
           className="relative w-full h-full flex items-center justify-center bg-black rounded-2xl overflow-hidden"
         >
-          <video
-            key={currentImg.image_url}
+          <AutoPlayProductVideo
             src={currentImg.image_url}
-            poster={currentImg.poster_url || undefined}
-            controls
-            playsInline
-            controlsList="nodownload noplaybackrate"
-            disablePictureInPicture
-            onContextMenu={(e) => e.preventDefault()}
-            className="protected-media w-full h-full object-contain"
+            poster={currentImg.poster_url}
           />
           <span
             aria-hidden="true"
