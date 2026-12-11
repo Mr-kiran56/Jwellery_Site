@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { Heart, Pencil, Play, Sparkles, Trash2 } from "lucide-react";
+import { Heart, Pencil, Play, Trash2 } from "lucide-react";
 import { useCatalogue } from "./CatalogueProvider";
 import { FlexImage } from "./FlexImage";
 import type { Product } from "@/lib/types";
@@ -68,14 +68,8 @@ export function ProductCard({
           priority={priority}
         />
 
-        {/* Top Left Badges */}
+        {/* Top Left Badges (Admin statuses only) */}
         <div className="absolute top-2.5 left-2.5 z-10 flex flex-wrap gap-1.5">
-          {product.is_featured && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#641E2B]/90 backdrop-blur-sm px-2.5 py-0.5 text-[10px] font-medium tracking-wide text-[#FAF8F3]">
-              <Sparkles className="w-2.5 h-2.5 text-[#DFCA9F]" />
-              Featured
-            </span>
-          )}
           {!product.is_active && isAdmin && (
             <span className="rounded-full bg-amber-600/90 px-2 py-0.5 text-[10px] font-medium text-white">
               Hidden

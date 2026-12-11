@@ -8,7 +8,6 @@ import {
   ChevronRight,
   Search,
   SlidersHorizontal,
-  Sparkles,
   Upload,
 } from "lucide-react";
 import { scoreProductMatch } from "@/lib/search-engine";
@@ -44,7 +43,7 @@ export function CatalogueBrowser({
   );
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [featuredOnly, setFeaturedOnly] = useState(initialFeaturedOnly);
-  const [sortBy, setSortBy] = useState<"featured" | "newest" | "name">("featured");
+  const [sortBy, setSortBy] = useState<"newest" | "name">("newest");
   const [catMenuOpen, setCatMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -172,14 +171,12 @@ export function CatalogueBrowser({
     }
 
     const sorted = matched.map((m) => m.product);
-    if (sortBy === "newest") {
-      sorted.sort((a, b) => b.created_at.localeCompare(a.created_at));
-    } else if (sortBy === "name") {
+    if (sortBy === "name") {
       sorted.sort((a, b) => a.name.localeCompare(b.name));
     } else {
       sorted.sort((a, b) => {
-        if (a.is_featured !== b.is_featured) return a.is_featured ? -1 : 1;
-        return a.sort_order - b.sort_order;
+        const cmp = b.created_at.localeCompare(a.created_at);
+        return cmp !== 0 ? cmp : a.sort_order - b.sort_order;
       });
     }
     return sorted;
@@ -420,19 +417,6 @@ export function CatalogueBrowser({
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setFeaturedOnly((f) => !f)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${
-                featuredOnly
-                  ? "bg-[#641E2B] border-[#641E2B] text-white"
-                  : "bg-white border-[#B79555]/35 text-[#641E2B] hover:bg-[#FAF8F3]"
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              Featured
-            </button>
-
             {/* Custom Luxury Sort Popover (Replaces native <select>) */}
             <div ref={sortMenuRef} className="relative">
               <button
@@ -446,11 +430,7 @@ export function CatalogueBrowser({
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 text-[#8A6D3B]" />
                 <span>
-                  {sortBy === "featured"
-                    ? "Featured"
-                    : sortBy === "newest"
-                    ? "Latest Arrivals"
-                    : "Name (A–Z)"}
+                  {sortBy === "name" ? "Name (A–Z)" : "Latest Arrivals"}
                 </span>
                 <ChevronDown
                   className={`w-3.5 h-3.5 text-[#8A6D3B] transition-transform ${
@@ -463,7 +443,6 @@ export function CatalogueBrowser({
                 <div className="absolute right-0 top-full mt-2 z-30 w-48 rounded-2xl border border-[#B79555]/35 bg-white p-1.5 shadow-2xl">
                   {(
                     [
-                      { id: "featured", label: "Featured" },
                       { id: "newest", label: "Latest Arrivals" },
                       { id: "name", label: "Name (A–Z)" },
                     ] as const
@@ -533,16 +512,16 @@ export function CatalogueBrowser({
           </div>
         )}
 
-        {/* Product Type Chips */}
+        {/* Product Type Chips — Single Scrollable Row */}
         {visibleProductTypes.length > 0 && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[11px] uppercase tracking-wider text-[#8A6D3B] font-medium">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+            <span className="shrink-0 whitespace-nowrap text-[11px] uppercase tracking-wider text-[#8A6D3B] font-medium">
               Style:
             </span>
             <button
               type="button"
               onClick={() => setSelectedTypeId("")}
-              className={`rounded-lg px-2.5 py-1 text-xs border ${
+              className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs border transition-colors ${
                 selectedTypeId === ""
                   ? "bg-[#FAF8F3] border-[#641E2B] text-[#641E2B] font-medium"
                   : "bg-white border-[#B79555]/25 text-[#282522]/75"
@@ -555,7 +534,7 @@ export function CatalogueBrowser({
                 key={pt.id}
                 type="button"
                 onClick={() => setSelectedTypeId(pt.id)}
-                className={`rounded-lg px-2.5 py-1 text-xs border ${
+                className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs border transition-colors ${
                   selectedTypeId === pt.id
                     ? "bg-[#FAF8F3] border-[#641E2B] text-[#641E2B] font-medium"
                     : "bg-white border-[#B79555]/25 text-[#282522]/75"

@@ -12,7 +12,6 @@ import {
   Pencil,
   Play,
   RotateCcw,
-  Sparkles,
   X,
   ZoomIn,
   ZoomOut,
@@ -742,12 +741,6 @@ export function ProductDetailView({ product }: { product: Product }) {
                   ? "Ladies & Gents"
                   : liveProduct.gender}
               </span>
-              {liveProduct.is_featured && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F3] border border-[#B79555]/40 px-2.5 py-1 text-[11px] font-medium text-[#8A6D3B]">
-                  <Sparkles className="w-3 h-3 text-[#B79555]" />
-                  Featured
-                </span>
-              )}
             </div>
 
             <h1 className="mt-3.5 font-display text-2xl sm:text-3xl lg:text-[34px] font-semibold text-[#282522] leading-snug">
