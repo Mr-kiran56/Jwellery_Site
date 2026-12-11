@@ -7,7 +7,6 @@ import {
   ChevronDown,
   ChevronRight,
   Search,
-  SlidersHorizontal,
   Upload,
 } from "lucide-react";
 import { scoreProductMatch } from "@/lib/search-engine";
@@ -43,16 +42,13 @@ export function CatalogueBrowser({
   );
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [featuredOnly, setFeaturedOnly] = useState(initialFeaturedOnly);
-  const [sortBy, setSortBy] = useState<"newest" | "name">("newest");
   const [catMenuOpen, setCatMenuOpen] = useState(false);
 
   useEffect(() => {
     setSearchQuery(initialSearch);
   }, [initialSearch]);
-  const [sortMenuOpen, setSortMenuOpen] = useState(false);
 
   const catMenuRef = useRef<HTMLDivElement>(null);
-  const sortMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
@@ -62,17 +58,10 @@ export function CatalogueBrowser({
       ) {
         setCatMenuOpen(false);
       }
-      if (
-        sortMenuRef.current &&
-        !sortMenuRef.current.contains(e.target as Node)
-      ) {
-        setSortMenuOpen(false);
-      }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setCatMenuOpen(false);
-        setSortMenuOpen(false);
       }
     };
     document.addEventListener("mousedown", onPointerDown);
@@ -171,14 +160,7 @@ export function CatalogueBrowser({
     }
 
     const sorted = matched.map((m) => m.product);
-    if (sortBy === "name") {
-      sorted.sort((a, b) => a.name.localeCompare(b.name));
-    } else {
-      sorted.sort((a, b) => {
-        const cmp = b.created_at.localeCompare(a.created_at);
-        return cmp !== 0 ? cmp : a.sort_order - b.sort_order;
-      });
-    }
+    sorted.sort((a, b) => a.sort_order - b.sort_order);
     return sorted;
   }, [
     snapshot.products,
@@ -192,7 +174,6 @@ export function CatalogueBrowser({
     featuredOnly,
     selectedGender,
     searchQuery,
-    sortBy,
   ]);
 
   const allowedGenders = activeCategory?.fixed_gender
@@ -277,10 +258,7 @@ export function CatalogueBrowser({
               <button
                 type="button"
                 aria-expanded={catMenuOpen}
-                onClick={() => {
-                  setCatMenuOpen((o) => !o);
-                  setSortMenuOpen(false);
-                }}
+                onClick={() => setCatMenuOpen((o) => !o)}
                 className="w-full flex items-center justify-between gap-2.5 rounded-xl border border-[#B79555]/45 bg-white px-3.5 py-2.5 text-sm font-medium text-[#282522] shadow-[0_1px_6px_rgba(40,37,34,0.03)] hover:border-[#641E2B] transition-colors"
               >
                 <span className="flex items-center gap-2.5 truncate">
@@ -398,7 +376,7 @@ export function CatalogueBrowser({
             </div>
           </div>
 
-          {/* Gender Filter Pills + Sort */}
+          {/* Gender Filter Pills */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex items-center rounded-xl border border-[#B79555]/30 bg-white p-1 gap-1">
               {allowedGenders.map((g) => (
@@ -415,62 +393,6 @@ export function CatalogueBrowser({
                   {g}
                 </button>
               ))}
-            </div>
-
-            {/* Custom Luxury Sort Popover (Replaces native <select>) */}
-            <div ref={sortMenuRef} className="relative">
-              <button
-                type="button"
-                aria-expanded={sortMenuOpen}
-                onClick={() => {
-                  setSortMenuOpen((o) => !o);
-                  setCatMenuOpen(false);
-                }}
-                className="inline-flex items-center gap-2 rounded-xl border border-[#B79555]/40 bg-white px-3.5 py-2 text-xs font-medium text-[#282522] hover:border-[#641E2B] transition-colors"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[#8A6D3B]" />
-                <span>
-                  {sortBy === "name" ? "Name (A–Z)" : "Latest Arrivals"}
-                </span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 text-[#8A6D3B] transition-transform ${
-                    sortMenuOpen ? "rotate-180 text-[#641E2B]" : ""
-                  }`}
-                />
-              </button>
-
-              {sortMenuOpen && (
-                <div className="absolute right-0 top-full mt-2 z-30 w-48 rounded-2xl border border-[#B79555]/35 bg-white p-1.5 shadow-2xl">
-                  {(
-                    [
-                      { id: "newest", label: "Latest Arrivals" },
-                      { id: "name", label: "Name (A–Z)" },
-                    ] as const
-                  ).map((opt) => {
-                    const active = sortBy === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          setSortBy(opt.id);
-                          setSortMenuOpen(false);
-                        }}
-                        className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-colors ${
-                          active
-                            ? "bg-[#641E2B] text-[#FAF8F3]"
-                            : "text-[#282522] hover:bg-[#FAF8F3]"
-                        }`}
-                      >
-                        <span>{opt.label}</span>
-                        {active && (
-                          <Check className="w-3.5 h-3.5 text-[#DFCA9F]" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
             </div>
           </div>
         </div>
