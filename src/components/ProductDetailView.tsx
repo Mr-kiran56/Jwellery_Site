@@ -70,7 +70,7 @@ function AutoPlayProductVideo({
       muted
       loop
       playsInline
-      preload="auto"
+      preload="metadata"
       controls
       controlsList="nodownload noplaybackrate"
       disablePictureInPicture

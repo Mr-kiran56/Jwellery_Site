@@ -42,13 +42,27 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const isAdmin = await isAdminAuthenticated();
-  const initialSnapshot = await getCatalogueMeta({
-    includeInactive: isAdmin,
-  });
+  const [isAdmin, initialSnapshot] = await Promise.all([
+    isAdminAuthenticated(),
+    getCatalogueMeta({ includeInactive: false }),
+  ]);
+  const r2PublicOrigin = (() => {
+    try {
+      const u = process.env.R2_PUBLIC_URL?.trim();
+      return u ? new URL(u).origin : "";
+    } catch {
+      return "";
+    }
+  })();
 
   return (
     <html lang="en" className={`${playfair.variable} ${inter.variable}`}>
+      {r2PublicOrigin && (
+        <head>
+          <link rel="dns-prefetch" href={r2PublicOrigin} />
+          <link rel="preconnect" href={r2PublicOrigin} crossOrigin="anonymous" />
+        </head>
+      )}
       <body className="min-h-screen flex flex-col bg-[#FAF8F3] text-[#282522] antialiased">
         <CatalogueProvider
           initialSnapshot={initialSnapshot}

@@ -185,6 +185,19 @@ async function deleteLocalFileIfPresent(url: string): Promise<void> {
   }
 }
 
+function mapNestedProduct(
+  raw: Omit<Product, "images"> & { product_images?: ProductImage[] }
+): Product {
+  const { product_images, ...rest } = raw;
+  const images = (product_images ?? [])
+    .map(normalizeImage)
+    .sort((a, b) => a.sort_order - b.sort_order);
+  return {
+    ...(rest as Omit<Product, "images">),
+    images,
+  };
+}
+
 async function fetchImagesForProducts(
   sb: NonNullable<ReturnType<typeof getSupabaseAdminClient>>,
   productIds: string[],
@@ -370,7 +383,7 @@ async function buildSupabaseHomeShowcase(): Promise<HomeShowcaseData> {
     await Promise.all([
       sb
         .from("products")
-        .select("*")
+        .select("*, product_images(*)")
         .eq("is_active", true)
         .eq("is_unclassified", false)
         .eq("is_featured", true)
@@ -378,14 +391,14 @@ async function buildSupabaseHomeShowcase(): Promise<HomeShowcaseData> {
         .limit(8),
       sb
         .from("products")
-        .select("*")
+        .select("*, product_images(*)")
         .eq("is_active", true)
         .eq("is_unclassified", false)
         .order("created_at", { ascending: false })
         .limit(8),
       sb
         .from("products")
-        .select("*")
+        .select("*, product_images(*)")
         .eq("is_active", true)
         .eq("is_unclassified", false)
         .order("sort_order", { ascending: true })
@@ -396,14 +409,14 @@ async function buildSupabaseHomeShowcase(): Promise<HomeShowcaseData> {
         .eq("is_active", true),
       sb
         .from("products")
-        .select("id")
+        .select("id, product_images(*)")
         .eq("is_active", true)
         .eq("is_unclassified", false)
         .in("gender", ["Ladies", "Both"])
         .limit(1),
       sb
         .from("products")
-        .select("id")
+        .select("id, product_images(*)")
         .eq("is_active", true)
         .eq("is_unclassified", false)
         .in("gender", ["Gents", "Both"])
@@ -414,55 +427,18 @@ async function buildSupabaseHomeShowcase(): Promise<HomeShowcaseData> {
     throw new Error(`Supabase showcase error: ${featuredRes.error.message}`);
   }
 
-  const featuredRaw = (featuredRes.data ?? []) as Omit<Product, "images">[];
-  const latestRaw = (latestRes.data ?? []) as Omit<Product, "images">[];
-  const poolRaw = (poolRes.data ?? []) as Omit<Product, "images">[];
+  type NestedRow = Omit<Product, "images"> & { product_images?: ProductImage[] };
+  const featuredList = ((featuredRes.data ?? []) as unknown as NestedRow[])
+    .map(mapNestedProduct)
+    .filter((p) => p.images.length > 0);
+  const latestArrivals = ((latestRes.data ?? []) as unknown as NestedRow[])
+    .map(mapNestedProduct)
+    .filter((p) => p.images.length > 0)
+    .slice(0, 8);
+  const poolList = ((poolRes.data ?? []) as unknown as NestedRow[])
+    .map(mapNestedProduct)
+    .filter((p) => p.images.length > 0);
 
-  // Collect at least one cover product per active category without an explicit cover_image
-  const catIds = ((catsRes.data ?? []) as Array<{ id: string; cover_image: string }>)
-    .filter((c) => !c.cover_image)
-    .map((c) => c.id);
-
-  const extraCoverProducts: Array<Omit<Product, "images">> = [];
-  const poolCatSet = new Set(poolRaw.map((p) => p.category_id).filter(Boolean));
-  const missingCoverCats = catIds.filter((cid) => !poolCatSet.has(cid));
-  if (missingCoverCats.length > 0) {
-    const coverProdsRes = await Promise.all(
-      missingCoverCats.map((cid) =>
-        sb
-          .from("products")
-          .select("*")
-          .eq("is_active", true)
-          .eq("is_unclassified", false)
-          .eq("category_id", cid)
-          .order("sort_order", { ascending: true })
-          .limit(1)
-      )
-    );
-    for (const r of coverProdsRes) {
-      if (r.data?.[0]) extraCoverProducts.push(r.data[0] as Omit<Product, "images">);
-    }
-  }
-
-  const allNeededIds = Array.from(
-    new Set([
-      ...featuredRaw.map((p) => p.id),
-      ...latestRaw.map((p) => p.id),
-      ...poolRaw.map((p) => p.id),
-      ...extraCoverProducts.map((p) => p.id),
-      ...(ladiesRes.data ?? []).map((p: { id: string }) => p.id),
-      ...(gentsRes.data ?? []).map((p: { id: string }) => p.id),
-    ])
-  );
-
-  const imgsByProduct = await fetchImagesForProducts(sb, allNeededIds, true);
-  const attach = (rows: Array<Omit<Product, "images">>): Product[] =>
-    rows
-      .map((r) => ({ ...r, images: imgsByProduct.get(r.id) ?? [] }))
-      .filter((p) => p.images.length > 0);
-
-  const featuredList = attach(featuredRaw);
-  const poolList = attach(poolRaw);
   const featuredIds = new Set(featuredList.map((p) => p.id));
   const featuredProducts =
     featuredList.length >= 4
@@ -472,35 +448,31 @@ async function buildSupabaseHomeShowcase(): Promise<HomeShowcaseData> {
           ...poolList.filter((p) => !featuredIds.has(p.id)),
         ].slice(0, 8);
 
-  const latestArrivals = attach(latestRaw).slice(0, 8);
-
   const categoryCovers: Record<string, string> = {};
   for (const c of (catsRes.data ?? []) as Array<{ id: string; cover_image: string }>) {
     if (c.cover_image) categoryCovers[c.id] = c.cover_image;
   }
-  for (const p of [...poolList, ...attach(extraCoverProducts)]) {
+  for (const p of [...poolList, ...latestArrivals]) {
     if (p.category_id && !categoryCovers[p.category_id] && p.images[0]) {
       categoryCovers[p.category_id] =
         p.images[0].thumbnail_url || p.images[0].image_url;
     }
   }
 
-  const ladiesId = (ladiesRes.data?.[0] as { id: string } | undefined)?.id;
-  const gentsId = (gentsRes.data?.[0] as { id: string } | undefined)?.id;
-  const ladiesPreviewImg = ladiesId
-    ? imgsByProduct.get(ladiesId)?.[0]?.image_url || ""
-    : "";
-  const gentsPreviewImg = gentsId
-    ? imgsByProduct.get(gentsId)?.[0]?.image_url || ""
-    : "";
+  const ladiesRow = (ladiesRes.data?.[0] as NestedRow | undefined)
+    ? mapNestedProduct(ladiesRes.data![0] as unknown as NestedRow)
+    : null;
+  const gentsRow = (gentsRes.data?.[0] as NestedRow | undefined)
+    ? mapNestedProduct(gentsRes.data![0] as unknown as NestedRow)
+    : null;
 
   return {
     featuredProducts,
     latestArrivals,
     popularPool: poolList,
     categoryCovers,
-    ladiesPreviewImg,
-    gentsPreviewImg,
+    ladiesPreviewImg: ladiesRow?.images[0]?.image_url || "",
+    gentsPreviewImg: gentsRow?.images[0]?.image_url || "",
   };
 }
 
@@ -583,7 +555,7 @@ export interface ProductQueryOptions {
   ids?: string[];
 }
 
-export async function queryProductsPage(
+async function runQueryProductsPage(
   options: ProductQueryOptions = {}
 ): Promise<ProductPageResult> {
   const offset = Math.max(0, Number(options.offset || 0));
@@ -618,12 +590,13 @@ export async function queryProductsPage(
 
   if (isSupabaseAdminConfigured()) {
     const sb = getSupabaseAdminClient()!;
+    type NestedRow = Omit<Product, "images"> & { product_images?: ProductImage[] };
 
-    // Batch ID fetch for Wishlist & Recently Viewed
+    // Batch ID fetch for Wishlist & Recently Viewed (single round-trip)
     if (ids && ids.length > 0) {
       let query = sb
         .from("products")
-        .select("*")
+        .select("*, product_images(*)")
         .in("id", ids.slice(0, 40));
       if (!includeInactive) {
         query = query.eq("is_active", true);
@@ -632,15 +605,8 @@ export async function queryProductsPage(
       if (error || !data) {
         return { products: [], totalCount: 0, hasMore: false, offset: 0, limit };
       }
-      const rows = data as Array<Omit<Product, "images">>;
-      const imgMap = await fetchImagesForProducts(
-        sb,
-        rows.map((r) => r.id),
-        true
-      );
-      const byId = new Map(
-        rows.map((r) => [r.id, { ...r, images: imgMap.get(r.id) ?? [] }])
-      );
+      const rows = (data as unknown as NestedRow[]).map(mapNestedProduct);
+      const byId = new Map(rows.map((p) => [p.id, p]));
       const ordered = ids
         .map((id) => byId.get(id))
         .filter((p): p is Product => Boolean(p));
@@ -730,8 +696,10 @@ export async function queryProductsPage(
       };
     }
 
-    // Standard SQL Indexed Range Pagination Path
-    let query = sb.from("products").select("*", { count: "exact" });
+    // Standard SQL Indexed Range Pagination Path (single nested round-trip)
+    let query = sb
+      .from("products")
+      .select("*, product_images(*)", { count: "exact" });
 
     if (!includeInactive) {
       query = query.eq("is_active", true).eq("is_unclassified", false);
@@ -768,16 +736,7 @@ export async function queryProductsPage(
       return { products: [], totalCount: 0, hasMore: false, offset, limit };
     }
 
-    const rows = data as Array<Omit<Product, "images">>;
-    const imgMap = await fetchImagesForProducts(
-      sb,
-      rows.map((r) => r.id),
-      true
-    );
-    const products = rows.map((r) => ({
-      ...r,
-      images: imgMap.get(r.id) ?? [],
-    }));
+    const products = (data as unknown as NestedRow[]).map(mapNestedProduct);
     const totalCount = count ?? products.length;
 
     return {
@@ -856,23 +815,50 @@ export async function queryProductsPage(
   };
 }
 
+const getCachedPublicProductsPage = unstable_cache(
+  async (serializedOptions: string) => {
+    const opts = JSON.parse(serializedOptions) as ProductQueryOptions;
+    return runQueryProductsPage(opts);
+  },
+  ["products-page-public"],
+  { revalidate: 120, tags: ["catalogue"] }
+);
+
+export async function queryProductsPage(
+  options: ProductQueryOptions = {}
+): Promise<ProductPageResult> {
+  if (
+    isSupabaseAdminConfigured() &&
+    !options.includeInactive &&
+    !options.q?.trim() &&
+    !options.ids?.length
+  ) {
+    try {
+      return await getCachedPublicProductsPage(JSON.stringify(options));
+    } catch {
+      return runQueryProductsPage(options);
+    }
+  }
+  return runQueryProductsPage(options);
+}
+
 export async function getProductById(
   id: string,
   includeInactive = false
 ): Promise<Product | null> {
   if (isSupabaseAdminConfigured()) {
     const sb = getSupabaseAdminClient()!;
-    let query = sb.from("products").select("*").eq("id", id);
+    let query = sb.from("products").select("*, product_images(*)").eq("id", id);
     if (!includeInactive) {
       query = query.eq("is_active", true);
     }
     const { data, error } = await query.maybeSingle();
     if (error || !data) return null;
-    const imgMap = await fetchImagesForProducts(sb, [id], false);
-    return {
-      ...(data as Omit<Product, "images">),
-      images: imgMap.get(id) ?? [],
-    };
+    return mapNestedProduct(
+      data as unknown as Omit<Product, "images"> & {
+        product_images?: ProductImage[];
+      }
+    );
   }
 
   const db = await readLocalDb();
@@ -882,24 +868,49 @@ export async function getProductById(
   return found ? normalizeProduct(found) : null;
 }
 
-export async function getProductDetailBundle(
+async function fetchProductDetailBundleRaw(
   id: string,
   includeInactive = false
 ): Promise<{ product: Product; relatedProducts: Product[] } | null> {
   const product = await getProductById(id, includeInactive);
   if (!product) return null;
 
-  const sameCategoryPage = product.category_id
-    ? await queryProductsPage({
-        categoryId: product.category_id,
-        limit: 16,
-        offset: 0,
-        includeInactive: false,
-      })
-    : await queryProductsPage({ limit: 12, offset: 0, includeInactive: false });
+  let candidateList: Product[] = [];
+  if (isSupabaseAdminConfigured()) {
+    const sb = getSupabaseAdminClient()!;
+    let relQuery = sb
+      .from("products")
+      .select("*, product_images(*)")
+      .eq("is_active", true)
+      .eq("is_unclassified", false)
+      .neq("id", product.id)
+      .order("sort_order", { ascending: true })
+      .limit(12);
+    if (product.category_id) {
+      relQuery = relQuery.eq("category_id", product.category_id);
+    }
+    const { data } = await relQuery;
+    type NestedRow = Omit<Product, "images"> & { product_images?: ProductImage[] };
+    candidateList = ((data ?? []) as unknown as NestedRow[]).map(
+      mapNestedProduct
+    );
+  } else {
+    const page = product.category_id
+      ? await runQueryProductsPage({
+          categoryId: product.category_id,
+          limit: 12,
+          offset: 0,
+          includeInactive: false,
+        })
+      : await runQueryProductsPage({
+          limit: 12,
+          offset: 0,
+          includeInactive: false,
+        });
+    candidateList = page.products.filter((p) => p.id !== product.id);
+  }
 
-  const candidates = sameCategoryPage.products.filter((p) => p.id !== product.id);
-  candidates.sort((a, b) => {
+  candidateList.sort((a, b) => {
     const scoreOf = (p: Product) => {
       let s = 0;
       if (p.category_id === product.category_id) s += 100;
@@ -915,8 +926,28 @@ export async function getProductDetailBundle(
 
   return {
     product,
-    relatedProducts: candidates.slice(0, 4),
+    relatedProducts: candidateList.slice(0, 4),
   };
+}
+
+const getCachedPublicProductDetail = unstable_cache(
+  async (id: string) => fetchProductDetailBundleRaw(id, false),
+  ["product-detail-public"],
+  { revalidate: 120, tags: ["catalogue"] }
+);
+
+export async function getProductDetailBundle(
+  id: string,
+  includeInactive = false
+): Promise<{ product: Product; relatedProducts: Product[] } | null> {
+  if (isSupabaseAdminConfigured() && !includeInactive) {
+    try {
+      return await getCachedPublicProductDetail(id);
+    } catch {
+      return fetchProductDetailBundleRaw(id, false);
+    }
+  }
+  return fetchProductDetailBundleRaw(id, includeInactive);
 }
 
 export interface UploadedImagePayload {

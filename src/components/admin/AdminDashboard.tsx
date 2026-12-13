@@ -110,6 +110,13 @@ export function AdminDashboard({
     [isAdmin, filterMode, filterCatId, search]
   );
 
+  // Sync full admin metadata (including inactive items/banners) on entering /admin
+  useEffect(() => {
+    if (!isAdmin) return;
+    void refreshCatalogue();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin]);
+
   // Load recent uploads (6 latest)
   useEffect(() => {
     if (!isAdmin) return;
