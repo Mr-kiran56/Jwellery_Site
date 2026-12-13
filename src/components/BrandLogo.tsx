@@ -16,30 +16,32 @@ export function BrandLogo({
     sm: "w-7 h-7 sm:w-8 sm:h-8",
     md: "w-8 h-8 sm:w-10 sm:h-10",
     lg: "w-11 h-11 sm:w-12 sm:h-12",
-    splash: "w-16 h-16 sm:w-20 sm:h-20",
+    splash: "w-20 h-20 sm:w-24 sm:h-24",
   };
   const textSizes = {
     sm: "text-sm sm:text-base tracking-[0.13em]",
     md: "text-[15px] min-[400px]:text-[17px] sm:text-xl md:text-2xl tracking-[0.12em] sm:tracking-[0.16em]",
     lg: "text-xl sm:text-3xl tracking-[0.16em]",
-    splash: "text-3xl sm:text-5xl tracking-[0.18em] sm:tracking-[0.2em]",
+    splash:
+      "text-[26px] min-[400px]:text-[32px] sm:text-5xl tracking-[0.18em] sm:tracking-[0.22em] pl-[0.18em] sm:pl-[0.22em]",
   };
   const subTextSizes = {
     sm: "text-[6.5px] sm:text-[7.5px] tracking-[0.18em]",
     md: "text-[7px] min-[400px]:text-[7.5px] sm:text-[9px] tracking-[0.2em] sm:tracking-[0.26em]",
     lg: "text-[8.5px] sm:text-[10px] tracking-[0.26em]",
-    splash: "text-[10px] sm:text-xs tracking-[0.28em]",
+    splash:
+      "text-[10px] sm:text-xs tracking-[0.28em] sm:tracking-[0.32em] pl-[0.28em] sm:pl-[0.32em]",
   };
 
   const primaryText = theme === "light" ? "text-[#FAF8F3]" : "text-[#641E2B]";
   const subText = theme === "light" ? "text-[#DFCA9F]" : "text-[#8A6D3B]";
-  const lineColor = theme === "light" ? "bg-[#DFCA9F]/85" : "bg-[#B79555]/90";
+  const lineColor = theme === "light" ? "bg-[#DFCA9F]/85" : "bg-[#B79555]/85";
   const strokeColor = theme === "light" ? "#DFCA9F" : "#B79555";
 
   return (
     <div
       className={`inline-flex items-center select-none ${
-        stacked ? "flex-col text-center gap-3.5" : "gap-2 sm:gap-3"
+        stacked ? "flex-col text-center gap-4 sm:gap-5" : "gap-2 sm:gap-3"
       }`}
     >
       <svg
@@ -90,7 +92,13 @@ export function BrandLogo({
           {BRAND_CONFIG.name}
         </span>
         {showSubtitle && (
-          <div className="mt-1 sm:mt-1.5 flex items-center gap-1.5 sm:gap-2 w-full">
+          <div
+            className={`flex items-center w-full ${
+              size === "splash"
+                ? "mt-2.5 sm:mt-3.5 gap-2.5 sm:gap-3.5"
+                : "mt-1 sm:mt-1.5 gap-1.5 sm:gap-2"
+            }`}
+          >
             <span className={`h-[1px] flex-1 ${lineColor}`} />
             <span
               className={`font-medium uppercase whitespace-nowrap ${subTextSizes[size]} ${subText}`}

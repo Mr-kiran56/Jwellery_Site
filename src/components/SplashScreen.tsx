@@ -40,16 +40,12 @@ export function SplashScreen() {
   return (
     <div
       aria-label={`${BRAND_CONFIG.name} welcome splash`}
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#FAF8F3] px-6 transition-opacity duration-500 ease-out ${
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#FAF8F3] bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.75)_0%,rgba(250,248,243,1)_68%)] px-6 transition-opacity duration-500 ease-out ${
         fading ? "opacity-0 pointer-events-none" : "opacity-100"
       }`}
     >
-      <div className="animate-splash-in flex flex-col items-center text-center max-w-md mx-auto">
+      <div className="animate-splash-in flex flex-col items-center justify-center text-center max-w-lg mx-auto">
         <BrandLogo size="splash" theme="dark" showSubtitle stacked />
-        <div className="mt-5 h-[1.5px] w-36 sm:w-44 bg-gradient-to-r from-transparent via-[#B79555] to-transparent animate-gold-line" />
-        <p className="mt-3.5 pl-[0.22em] text-xs sm:text-sm tracking-[0.22em] uppercase text-[#641E2B]/80 font-medium">
-          Curated Gold &amp; Diamond Designs
-        </p>
       </div>
     </div>
   );
