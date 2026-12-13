@@ -98,11 +98,11 @@ export function buildProductWhatsAppMessage(params: {
       product.gender === "Both" ? "Ladies & Gents" : product.gender
     }`
   );
-  if (resolvedImgUrl) {
-    lines.push(``, `*Image Preview:* ${resolvedImgUrl}`);
-  }
   if (resolvedProductUrl) {
-    lines.push(`*Design Link:* ${resolvedProductUrl}`);
+    lines.push(``, `*Design Link:* ${resolvedProductUrl}`);
+  }
+  if (resolvedImgUrl) {
+    lines.push(`*Image Link:* ${resolvedImgUrl}`);
   }
 
   return lines.join("\n");

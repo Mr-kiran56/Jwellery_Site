@@ -358,8 +358,8 @@ export function AdminWhatsAppPanel({ onSaved }: { onSaved: () => Promise<void> }
               `*Approx. Weight:* 24.50 g`,
               `*Designed For:* Ladies`,
               ``,
-              `*Image Preview:* https://...r2.dev/products/sample.webp`,
               `*Design Link:* https://yoursite.com/product/...`,
+              `*Image Link:* https://...r2.dev/products/sample.webp`,
             ].join("\n")}
           </div>
           <p className="mt-2.5 text-[11px] text-[#282522]/60 leading-relaxed">

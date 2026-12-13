@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Phone, Share2 } from "lucide-react";
+import { Check, Loader2, Phone, Share2 } from "lucide-react";
 import type { Product } from "@/lib/types";
+import { shareProductWithPhoto } from "@/lib/share-media";
 import {
   buildProductWhatsAppMessage,
   buildWhatsAppUrl,
@@ -25,7 +26,10 @@ export function WhatsAppShareActions({
 }) {
   const { snapshot } = useCatalogue();
   const [showNumberPicker, setShowNumberPicker] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [sharingPhoto, setSharingPhoto] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState<"copied" | "shared" | null>(
+    null
+  );
 
   const contacts = (snapshot.whatsapp_contacts ?? []).filter((c) => c.number);
 
@@ -57,29 +61,25 @@ export function WhatsAppShareActions({
     openWhatsApp(contacts[0]?.number);
   };
 
-  const handleNativeOrCopyShare = async () => {
-    const { productUrl, message } = buildShareContext();
-    if (typeof navigator !== "undefined" && navigator.share) {
-      try {
-        await navigator.share({
-          title: `${product.name} (${product.design_code})`,
-          text: message,
-          url: productUrl,
-        });
-        return;
-      } catch (err) {
-        if ((err as Error)?.name === "AbortError") return;
-      }
-    }
-
+  const handlePhotoShare = async () => {
+    if (sharingPhoto) return;
+    setSharingPhoto(true);
     try {
-      await navigator.clipboard.writeText(
-        `${product.name} (${product.design_code})\n${productUrl}`
-      );
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2000);
-    } catch {
-      openWhatsApp(undefined);
+      const outcome = await shareProductWithPhoto({
+        product,
+        categoryName,
+        subcategoryName,
+        fallbackWhatsAppNumber: contacts[0]?.number,
+      });
+      if (outcome === "copied") {
+        setShareFeedback("copied");
+        setTimeout(() => setShareFeedback(null), 2200);
+      } else if (outcome === "shared_file" || outcome === "shared_link") {
+        setShareFeedback("shared");
+        setTimeout(() => setShareFeedback(null), 2000);
+      }
+    } finally {
+      setSharingPhoto(false);
     }
   };
 
@@ -104,18 +104,30 @@ export function WhatsAppShareActions({
 
         <button
           type="button"
-          onClick={handleNativeOrCopyShare}
-          className={`w-full inline-flex items-center justify-center gap-2 ${radius} border border-[#B79555]/45 bg-[#FAF8F3] hover:bg-[#F3EEE2] ${padY} text-sm font-medium text-[#282522] transition-all`}
+          onClick={handlePhotoShare}
+          disabled={sharingPhoto}
+          className={`w-full inline-flex items-center justify-center gap-2 ${radius} border border-[#B79555]/45 bg-[#FAF8F3] hover:bg-[#F3EEE2] disabled:opacity-60 ${padY} text-sm font-medium text-[#282522] transition-all`}
+          title="On mobile, attaches the actual design photo + details to WhatsApp"
         >
-          {copiedLink ? (
+          {sharingPhoto ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin text-[#641E2B] shrink-0" />
+              <span>Preparing Photo...</span>
+            </>
+          ) : shareFeedback === "copied" ? (
             <>
               <Check className="w-4 h-4 text-[#166534] shrink-0" />
-              <span className="text-[#166534]">Link Copied</span>
+              <span className="text-[#166534]">Specs &amp; Link Copied</span>
+            </>
+          ) : shareFeedback === "shared" ? (
+            <>
+              <Check className="w-4 h-4 text-[#166534] shrink-0" />
+              <span className="text-[#166534]">Shared!</span>
             </>
           ) : (
             <>
               <Share2 className="w-4 h-4 text-[#641E2B] shrink-0" />
-              <span>Share Design</span>
+              <span>Share Photo + Specs</span>
             </>
           )}
         </button>

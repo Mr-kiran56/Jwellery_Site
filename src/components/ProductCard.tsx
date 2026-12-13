@@ -6,11 +6,7 @@ import { Heart, Pencil, Play, Share2, Trash2 } from "lucide-react";
 import { useCatalogue } from "./CatalogueProvider";
 import { FlexImage } from "./FlexImage";
 import type { Product } from "@/lib/types";
-import {
-  buildProductWhatsAppMessage,
-  buildWhatsAppUrl,
-  toAbsoluteSiteUrl,
-} from "@/lib/whatsapp";
+import { shareProductWithPhoto } from "@/lib/share-media";
 
 export function ProductCard({
   product,
@@ -55,33 +51,13 @@ export function ProductCard({
   const handleQuickShare = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const origin =
-      typeof window !== "undefined" ? window.location.origin : undefined;
-    const productUrl = toAbsoluteSiteUrl(`/product/${product.id}`, origin);
-    const message = buildProductWhatsAppMessage({
+    const contacts = (snapshot.whatsapp_contacts ?? []).filter((c) => c.number);
+    await shareProductWithPhoto({
       product,
       categoryName: category?.name,
       subcategoryName: subcategory?.name,
-      productUrl,
-      origin,
+      fallbackWhatsAppNumber: contacts[0]?.number,
     });
-    const contacts = (snapshot.whatsapp_contacts ?? []).filter((c) => c.number);
-
-    if (typeof navigator !== "undefined" && navigator.share) {
-      try {
-        await navigator.share({
-          title: `${product.name} (${product.design_code})`,
-          text: message,
-          url: productUrl,
-        });
-        return;
-      } catch (err) {
-        if ((err as Error)?.name === "AbortError") return;
-      }
-    }
-
-    const url = buildWhatsAppUrl(contacts[0]?.number, message);
-    window.open(url, "_blank", "noopener,noreferrer");
   };
 
   return (
