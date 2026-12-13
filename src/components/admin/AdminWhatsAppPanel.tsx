@@ -4,7 +4,6 @@ import React, { useEffect, useState } from "react";
 import {
   CheckCircle2,
   Loader2,
-  MessageCircle,
   Phone,
   Plus,
   Save,
@@ -17,6 +16,7 @@ import {
   normalizeWhatsAppNumber,
 } from "@/lib/whatsapp";
 import { useCatalogue } from "@/components/CatalogueProvider";
+import { WhatsAppIcon } from "@/components/WhatsAppIcon";
 
 interface EditableContact {
   id: string;
@@ -155,7 +155,7 @@ export function AdminWhatsAppPanel({ onSaved }: { onSaved: () => Promise<void> }
         <div className="flex items-start justify-between gap-4 pb-4 border-b border-[#B79555]/15">
           <div>
             <div className="inline-flex items-center gap-2 text-[#166534] bg-[#DCFCE7]/70 border border-[#16A34A]/20 rounded-full px-3 py-1 text-[11px] font-medium mb-2">
-              <MessageCircle className="w-3.5 h-3.5" />
+              <WhatsAppIcon className="w-4 h-4 shrink-0" />
               100% Free Click-to-Chat (No API Needed)
             </div>
             <h2 className="font-display text-xl font-semibold text-[#282522]">

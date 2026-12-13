@@ -13,7 +13,6 @@ import {
   LayoutGrid,
   Loader2,
   LogOut,
-  MessageCircle,
   Pencil,
   Search,
   Sparkles,
@@ -28,6 +27,7 @@ import { AdminLoginCard } from "./AdminLoginCard";
 import { AdminSortableProducts } from "./AdminSortableProducts";
 import { AdminUploadPanel } from "./AdminUploadPanel";
 import { AdminWhatsAppPanel } from "./AdminWhatsAppPanel";
+import { WhatsAppIcon } from "@/components/WhatsAppIcon";
 
 type AdminTab =
   | "manage"
@@ -274,7 +274,7 @@ export function AdminDashboard({
             { id: "arrange", label: "Drag & Drop Order", icon: ArrowUpDown },
             { id: "categories", label: "Categories & Types", icon: FolderTree },
             { id: "banners", label: "Hero Banners", icon: Images },
-            { id: "whatsapp", label: "WhatsApp", icon: MessageCircle },
+            { id: "whatsapp", label: "WhatsApp", icon: WhatsAppIcon },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;

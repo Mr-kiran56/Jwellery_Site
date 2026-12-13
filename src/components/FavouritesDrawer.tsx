@@ -7,7 +7,6 @@ import {
   Copy,
   Heart,
   Loader2,
-  MessageCircle,
   Phone,
   Shield,
   Trash2,
@@ -21,6 +20,7 @@ import {
 } from "@/lib/whatsapp";
 import { useCatalogue } from "./CatalogueProvider";
 import { FlexImage } from "./FlexImage";
+import { WhatsAppIcon } from "./WhatsAppIcon";
 
 export function FavouritesDrawer() {
   const {
@@ -234,7 +234,7 @@ export function FavouritesDrawer() {
               }}
               className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#166534] hover:bg-[#14532D] py-2.5 px-3 text-xs font-medium text-white transition-colors shadow-sm"
             >
-              <MessageCircle className="w-4 h-4" />
+              <WhatsAppIcon className="w-4 h-4 shrink-0" />
               {contacts.length > 0
                 ? "Send Wishlist on WhatsApp"
                 : "Share Wishlist on WhatsApp"}

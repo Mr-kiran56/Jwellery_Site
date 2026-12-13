@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, MessageCircle, Phone, Share2 } from "lucide-react";
+import { Check, Phone, Share2 } from "lucide-react";
 import type { Product } from "@/lib/types";
 import {
   buildProductWhatsAppMessage,
@@ -10,6 +10,7 @@ import {
   toAbsoluteSiteUrl,
 } from "@/lib/whatsapp";
 import { useCatalogue } from "./CatalogueProvider";
+import { WhatsAppIcon } from "./WhatsAppIcon";
 
 export function WhatsAppShareActions({
   product,
@@ -93,7 +94,7 @@ export function WhatsAppShareActions({
           onClick={handlePrimaryWhatsAppClick}
           className={`w-full inline-flex items-center justify-center gap-2 ${radius} bg-[#166534] hover:bg-[#14532D] ${padY} text-sm font-medium text-white transition-all shadow-sm`}
         >
-          <MessageCircle className="w-4 h-4 shrink-0" />
+          <WhatsAppIcon className="w-[18px] h-[18px] shrink-0" />
           <span>
             {contacts.length === 0
               ? "Share on WhatsApp"
