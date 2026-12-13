@@ -26,6 +26,8 @@ export function WhatsAppShareActions({
 }) {
   const { snapshot } = useCatalogue();
   const [showNumberPicker, setShowNumberPicker] = useState(false);
+  const [showDirectHint, setShowDirectHint] = useState(false);
+  const [enquiringPhoto, setEnquiringPhoto] = useState(false);
   const [sharingPhoto, setSharingPhoto] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<"copied" | "shared" | null>(
     null
@@ -53,12 +55,39 @@ export function WhatsAppShareActions({
     window.open(url, "_blank", "noopener,noreferrer");
   };
 
-  const handlePrimaryWhatsAppClick = () => {
+  const handleEnquireWithPhoto = async (targetDigits?: string) => {
+    if (enquiringPhoto) return;
+    setEnquiringPhoto(true);
+    try {
+      // Copy shop number on mobile so user can paste/find contact quickly if unsaved
+      if (targetDigits && typeof navigator !== "undefined" && navigator.clipboard) {
+        navigator.clipboard
+          .writeText(formatWhatsAppDisplay(targetDigits))
+          .catch(() => {});
+      }
+
+      const outcome = await shareProductWithPhoto({
+        product,
+        categoryName,
+        subcategoryName,
+        fallbackWhatsAppNumber: targetDigits,
+        openWhatsAppIfNoFileShare: true,
+      });
+
+      if (outcome === "shared_file" && targetDigits) {
+        setShowDirectHint(true);
+      }
+    } finally {
+      setEnquiringPhoto(false);
+    }
+  };
+
+  const handlePrimaryWhatsAppClick = async () => {
     if (contacts.length === 2) {
       setShowNumberPicker((prev) => !prev);
       return;
     }
-    openWhatsApp(contacts[0]?.number);
+    await handleEnquireWithPhoto(contacts[0]?.number);
   };
 
   const handlePhotoShare = async () => {
@@ -92,11 +121,18 @@ export function WhatsAppShareActions({
         <button
           type="button"
           onClick={handlePrimaryWhatsAppClick}
-          className={`w-full inline-flex items-center justify-center gap-2 ${radius} bg-[#166534] hover:bg-[#14532D] ${padY} text-sm font-medium text-white transition-all shadow-sm`}
+          disabled={enquiringPhoto}
+          className={`w-full inline-flex items-center justify-center gap-2 ${radius} bg-[#166534] hover:bg-[#14532D] disabled:opacity-70 ${padY} text-sm font-medium text-white transition-all shadow-sm`}
         >
-          <WhatsAppIcon className="w-[18px] h-[18px] shrink-0" />
+          {enquiringPhoto ? (
+            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+          ) : (
+            <WhatsAppIcon className="w-[18px] h-[18px] shrink-0" />
+          )}
           <span>
-            {contacts.length === 0
+            {enquiringPhoto
+              ? "Attaching Photo..."
+              : contacts.length === 0
               ? "Share on WhatsApp"
               : "Enquire on WhatsApp"}
           </span>
@@ -133,18 +169,35 @@ export function WhatsAppShareActions({
         </button>
       </div>
 
+      {contacts.length === 1 && showDirectHint && (
+        <div className="rounded-xl border border-[#16A34A]/25 bg-[#F0FDF4] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 animate-fadeIn">
+          <p className="text-[11px] text-[#166534]">
+            Number not saved in WhatsApp? Send directly to{" "}
+            <span className="font-semibold">
+              {formatWhatsAppDisplay(contacts[0].number)}
+            </span>
+          </p>
+          <button
+            type="button"
+            onClick={() => openWhatsApp(contacts[0].number)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#166534] hover:bg-[#14532D] px-3 py-1.5 text-[11px] font-medium text-white transition-colors"
+          >
+            <Phone className="w-3 h-3" />
+            Direct Chat
+          </button>
+        </div>
+      )}
+
       {contacts.length === 2 && showNumberPicker && (
-        <div className="rounded-xl border border-[#16A34A]/25 bg-[#F0FDF4] p-3 space-y-2 animate-fadeIn">
+        <div className="rounded-xl border border-[#16A34A]/25 bg-[#F0FDF4] p-3 space-y-2.5 animate-fadeIn">
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#166534]">
-            Choose WhatsApp Desk to Send Specifications
+            Choose WhatsApp Desk (Attaches Photo on Mobile)
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {contacts.map((c) => (
-              <button
+              <div
                 key={c.id || c.number}
-                type="button"
-                onClick={() => openWhatsApp(c.number)}
-                className="flex items-center justify-between gap-2 rounded-xl border border-[#16A34A]/30 bg-white hover:bg-[#DCFCE7]/50 px-3 py-2 text-left transition-colors"
+                className="rounded-xl border border-[#16A34A]/30 bg-white p-2.5 space-y-2"
               >
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-[#166534] truncate">
@@ -154,8 +207,27 @@ export function WhatsAppShareActions({
                     {formatWhatsAppDisplay(c.number)}
                   </p>
                 </div>
-                <Phone className="w-3.5 h-3.5 text-[#166534] shrink-0" />
-              </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={enquiringPhoto}
+                    onClick={() => handleEnquireWithPhoto(c.number)}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#166534] hover:bg-[#14532D] px-2.5 py-1.5 text-[11px] font-medium text-white transition-colors"
+                  >
+                    <WhatsAppIcon className="w-3.5 h-3.5 shrink-0" />
+                    Photo + Specs
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openWhatsApp(c.number)}
+                    title="Open chat directly without saving contact"
+                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#16A34A]/35 bg-[#F0FDF4] hover:bg-[#DCFCE7] px-2.5 py-1.5 text-[11px] font-medium text-[#166534] transition-colors"
+                  >
+                    <Phone className="w-3 h-3" />
+                    Chat
+                  </button>
+                </div>
+              </div>
             ))}
           </div>
         </div>

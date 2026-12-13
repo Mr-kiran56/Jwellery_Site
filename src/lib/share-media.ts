@@ -108,8 +108,15 @@ export async function shareProductWithPhoto(params: {
   categoryName?: string;
   subcategoryName?: string;
   fallbackWhatsAppNumber?: string;
+  openWhatsAppIfNoFileShare?: boolean;
 }): Promise<ShareProductOutcome> {
-  const { product, categoryName, subcategoryName, fallbackWhatsAppNumber } = params;
+  const {
+    product,
+    categoryName,
+    subcategoryName,
+    fallbackWhatsAppNumber,
+    openWhatsAppIfNoFileShare = false,
+  } = params;
   const origin =
     typeof window !== "undefined" ? window.location.origin : undefined;
   const productUrl = toAbsoluteSiteUrl(`/product/${product.id}`, origin);
@@ -134,17 +141,25 @@ export async function shareProductWithPhoto(params: {
         return "shared_file";
       }
 
-      await navigator.share({
-        title,
-        text: message,
-        url: productUrl,
-      });
-      return "shared_link";
+      if (!openWhatsAppIfNoFileShare) {
+        await navigator.share({
+          title,
+          text: message,
+          url: productUrl,
+        });
+        return "shared_link";
+      }
     } catch (err) {
       if ((err as Error)?.name === "AbortError") {
         return "cancelled";
       }
     }
+  }
+
+  if (openWhatsAppIfNoFileShare) {
+    const url = buildWhatsAppUrl(fallbackWhatsAppNumber, message);
+    window.open(url, "_blank", "noopener,noreferrer");
+    return "whatsapp";
   }
 
   if (typeof navigator !== "undefined" && navigator.clipboard) {
