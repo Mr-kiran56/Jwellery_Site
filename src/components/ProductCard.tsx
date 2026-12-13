@@ -2,10 +2,15 @@
 
 import React from "react";
 import Link from "next/link";
-import { Heart, Pencil, Play, Trash2 } from "lucide-react";
+import { Heart, Pencil, Play, Share2, Trash2 } from "lucide-react";
 import { useCatalogue } from "./CatalogueProvider";
 import { FlexImage } from "./FlexImage";
 import type { Product } from "@/lib/types";
+import {
+  buildProductWhatsAppMessage,
+  buildWhatsAppUrl,
+  toAbsoluteSiteUrl,
+} from "@/lib/whatsapp";
 
 export function ProductCard({
   product,
@@ -47,6 +52,38 @@ export function ProductCard({
 
   const isPortrait = primaryImage?.orientation === "portrait";
 
+  const handleQuickShare = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : undefined;
+    const productUrl = toAbsoluteSiteUrl(`/product/${product.id}`, origin);
+    const message = buildProductWhatsAppMessage({
+      product,
+      categoryName: category?.name,
+      subcategoryName: subcategory?.name,
+      productUrl,
+      origin,
+    });
+    const contacts = (snapshot.whatsapp_contacts ?? []).filter((c) => c.number);
+
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({
+          title: `${product.name} (${product.design_code})`,
+          text: message,
+          url: productUrl,
+        });
+        return;
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") return;
+      }
+    }
+
+    const url = buildWhatsAppUrl(contacts[0]?.number, message);
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+
   return (
     <Link
       href={`/product/${product.id}`}
@@ -86,6 +123,17 @@ export function ProductCard({
             </span>
           )}
         </div>
+
+        {/* Quick Share & Favourite Buttons */}
+        <button
+          type="button"
+          aria-label="Share design"
+          title="Share or enquire on WhatsApp"
+          onClick={handleQuickShare}
+          className="absolute top-2.5 right-12 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/85 text-[#166534] hover:bg-white shadow-sm backdrop-blur-md transition-all"
+        >
+          <Share2 className="w-3.5 h-3.5" />
+        </button>
 
         {/* Favourite Heart Button */}
         <button

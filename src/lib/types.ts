@@ -98,12 +98,19 @@ export interface HeroBanner {
   updated_at: string;
 }
 
+export interface WhatsAppContact {
+  id: string;
+  label: string;
+  number: string;
+}
+
 export interface DatabaseState {
   categories: Category[];
   subcategories: Subcategory[];
   product_types: ProductType[];
   products: Product[];
   hero_banners: HeroBanner[];
+  whatsapp_contacts?: WhatsAppContact[];
 }
 
 export interface CatalogueSnapshot {
@@ -112,6 +119,7 @@ export interface CatalogueSnapshot {
   product_types: ProductType[];
   products: Product[];
   hero_banners: HeroBanner[];
+  whatsapp_contacts?: WhatsAppContact[];
   categoryCounts?: Record<string, number>;
   totalActiveCount?: number;
   unclassifiedCount?: number;

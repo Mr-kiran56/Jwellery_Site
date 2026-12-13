@@ -2,13 +2,29 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, Copy, Heart, Loader2, Shield, Trash2, X } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Heart,
+  Loader2,
+  MessageCircle,
+  Phone,
+  Shield,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { Product, ProductPageResult } from "@/lib/types";
+import {
+  buildWhatsAppUrl,
+  buildWishlistWhatsAppMessage,
+  formatWhatsAppDisplay,
+} from "@/lib/whatsapp";
 import { useCatalogue } from "./CatalogueProvider";
 import { FlexImage } from "./FlexImage";
 
 export function FavouritesDrawer() {
   const {
+    snapshot,
     favouriteIds,
     wishlistToken,
     wishlistExpiresAt,
@@ -21,6 +37,7 @@ export function FavouritesDrawer() {
   const [savedProducts, setSavedProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [showWaPicker, setShowWaPicker] = useState(false);
 
   useEffect(() => {
     if (!favouritesDrawerOpen) return;
@@ -43,7 +60,21 @@ export function FavouritesDrawer() {
         if (!cancelled) setLoading(false);
       });
 
-    return () => {
+    const contacts = (snapshot.whatsapp_contacts ?? []).filter((c) => c.number);
+
+  const sendWishlistWhatsApp = (targetDigits?: string) => {
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : undefined;
+    const message = buildWishlistWhatsAppMessage({
+      products: savedProducts,
+      wishlistToken,
+      origin,
+    });
+    const url = buildWhatsAppUrl(targetDigits, message);
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+
+  return () => {
       cancelled = true;
     };
   }, [favouritesDrawerOpen, favouriteIds]);
@@ -71,6 +102,20 @@ export function FavouritesDrawer() {
     } catch {
       // Clipboard unavailable
     }
+  };
+
+  const contacts = (snapshot.whatsapp_contacts ?? []).filter((c) => c.number);
+
+  const sendWishlistWhatsApp = (targetDigits?: string) => {
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : undefined;
+    const message = buildWishlistWhatsAppMessage({
+      products: savedProducts,
+      wishlistToken,
+      origin,
+    });
+    const url = buildWhatsAppUrl(targetDigits, message);
+    window.open(url, "_blank", "noopener,noreferrer");
   };
 
   return (
@@ -177,31 +222,73 @@ export function FavouritesDrawer() {
         </div>
 
         {savedProducts.length > 0 && (
-          <div className="p-4 bg-white border-t border-[#B79555]/20 flex gap-2">
+          <div className="p-4 bg-white border-t border-[#B79555]/20 space-y-2.5">
             <button
               type="button"
-              onClick={handleCopySummary}
-              className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#641E2B] hover:bg-[#4A141F] py-2.5 px-3 text-xs font-medium text-[#FAF8F3] transition-colors"
+              onClick={() => {
+                if (contacts.length === 2) {
+                  setShowWaPicker((prev) => !prev);
+                } else {
+                  sendWishlistWhatsApp(contacts[0]?.number);
+                }
+              }}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#166534] hover:bg-[#14532D] py-2.5 px-3 text-xs font-medium text-white transition-colors shadow-sm"
             >
-              {copied ? (
-                <>
-                  <Check className="w-4 h-4 text-[#DFCA9F]" />
-                  Copied Design Codes
-                </>
-              ) : (
-                <>
-                  <Copy className="w-4 h-4" />
-                  Copy Design Codes
-                </>
-              )}
+              <MessageCircle className="w-4 h-4" />
+              {contacts.length > 0
+                ? "Send Wishlist on WhatsApp"
+                : "Share Wishlist on WhatsApp"}
             </button>
-            <button
-              type="button"
-              onClick={clearFavourites}
-              className="rounded-xl border border-[#B79555]/40 px-3 py-2.5 text-xs font-medium text-[#641E2B] hover:bg-[#FAF8F3]"
-            >
-              Clear
-            </button>
+
+            {contacts.length === 2 && showWaPicker && (
+              <div className="rounded-xl border border-[#16A34A]/25 bg-[#F0FDF4] p-2.5 space-y-1.5">
+                {contacts.map((c) => (
+                  <button
+                    key={c.id || c.number}
+                    type="button"
+                    onClick={() => sendWishlistWhatsApp(c.number)}
+                    className="w-full flex items-center justify-between rounded-lg border border-[#16A34A]/30 bg-white px-3 py-2 text-left hover:bg-[#DCFCE7]/50"
+                  >
+                    <div>
+                      <p className="text-[11px] font-semibold text-[#166534]">
+                        {c.label}
+                      </p>
+                      <p className="text-[10px] text-[#15803D]">
+                        {formatWhatsAppDisplay(c.number)}
+                      </p>
+                    </div>
+                    <Phone className="w-3.5 h-3.5 text-[#166534]" />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleCopySummary}
+                className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#641E2B] hover:bg-[#4A141F] py-2.5 px-3 text-xs font-medium text-[#FAF8F3] transition-colors"
+              >
+                {copied ? (
+                  <>
+                    <Check className="w-4 h-4 text-[#DFCA9F]" />
+                    Copied Design Codes
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4" />
+                    Copy Design Codes
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={clearFavourites}
+                className="rounded-xl border border-[#B79555]/40 px-3 py-2.5 text-xs font-medium text-[#641E2B] hover:bg-[#FAF8F3]"
+              >
+                Clear
+              </button>
+            </div>
           </div>
         )}
       </aside>

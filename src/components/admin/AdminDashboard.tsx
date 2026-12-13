@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   Loader2,
   LogOut,
+  MessageCircle,
   Pencil,
   Search,
   Sparkles,
@@ -26,8 +27,15 @@ import { AdminCategoriesPanel } from "./AdminCategoriesPanel";
 import { AdminLoginCard } from "./AdminLoginCard";
 import { AdminSortableProducts } from "./AdminSortableProducts";
 import { AdminUploadPanel } from "./AdminUploadPanel";
+import { AdminWhatsAppPanel } from "./AdminWhatsAppPanel";
 
-type AdminTab = "manage" | "upload" | "arrange" | "categories" | "banners";
+type AdminTab =
+  | "manage"
+  | "upload"
+  | "arrange"
+  | "categories"
+  | "banners"
+  | "whatsapp";
 
 const ADMIN_PAGE_SIZE = 30;
 
@@ -266,6 +274,7 @@ export function AdminDashboard({
             { id: "arrange", label: "Drag & Drop Order", icon: ArrowUpDown },
             { id: "categories", label: "Categories & Types", icon: FolderTree },
             { id: "banners", label: "Hero Banners", icon: Images },
+            { id: "whatsapp", label: "WhatsApp", icon: MessageCircle },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -307,6 +316,10 @@ export function AdminDashboard({
 
       {activeTab === "banners" && (
         <AdminBannersPanel onChanged={refreshCatalogue} />
+      )}
+
+      {activeTab === "whatsapp" && (
+        <AdminWhatsAppPanel onSaved={refreshCatalogue} />
       )}
 
       {activeTab === "manage" && (

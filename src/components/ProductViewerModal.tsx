@@ -18,6 +18,7 @@ import { BRAND_CONFIG } from "@/config/brand";
 import type { Product } from "@/lib/types";
 import { useCatalogue } from "./CatalogueProvider";
 import { FlexImage } from "./FlexImage";
+import { WhatsAppShareActions } from "./WhatsAppShareActions";
 
 const STYLE_KEYWORDS = [
   "rock",
@@ -628,6 +629,12 @@ export function ProductViewerModal() {
 
             {/* Action Buttons */}
             <div className="mt-6 flex flex-col gap-2.5">
+              <WhatsAppShareActions
+                product={activeProduct}
+                categoryName={category?.name}
+                subcategoryName={subcategory?.name}
+                compact
+              />
               <button
                 type="button"
                 onClick={() => toggleFavourite(activeProduct.id)}

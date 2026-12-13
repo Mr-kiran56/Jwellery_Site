@@ -21,6 +21,7 @@ import type { Product, ProductPageResult } from "@/lib/types";
 import { useCatalogue } from "./CatalogueProvider";
 import { FlexImage } from "./FlexImage";
 import { ProductCard } from "./ProductCard";
+import { WhatsAppShareActions } from "./WhatsAppShareActions";
 
 function getTouchDistance(t1: React.Touch, t2: React.Touch): number {
   return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
@@ -721,8 +722,13 @@ export function ProductDetailView({
             </div>
           )}
 
-          {/* Primary Wishlist & Category Actions */}
+          {/* Primary WhatsApp, Share & Wishlist Actions */}
           <div className="space-y-2.5">
+            <WhatsAppShareActions
+              product={liveProduct}
+              categoryName={category?.name}
+              subcategoryName={subcategory?.name}
+            />
             <button
               type="button"
               onClick={() => toggleFavourite(liveProduct.id)}

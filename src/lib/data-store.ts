@@ -29,7 +29,9 @@ import type {
   ProductPageResult,
   ProductType,
   Subcategory,
+  WhatsAppContact,
 } from "./types";
+import { sanitizeWhatsAppContacts } from "./whatsapp";
 
 let writeQueue: Promise<unknown> = Promise.resolve();
 
@@ -123,6 +125,7 @@ function createEmptyDb(): DatabaseState {
     product_types: [],
     products: [],
     hero_banners: [],
+    whatsapp_contacts: [],
   };
 }
 
@@ -230,13 +233,19 @@ async function fetchImagesForProducts(
 async function buildSupabaseMeta(includeInactive: boolean): Promise<CatalogueSnapshot> {
   const sb = getSupabaseAdminClient()!;
 
-  const [catsRes, subsRes, typesRes, bannersRes, countsRes] = await Promise.all([
-    sb.from("categories").select("*").order("sort_order", { ascending: true }),
-    sb.from("subcategories").select("*").order("sort_order", { ascending: true }),
-    sb.from("product_types").select("*").order("sort_order", { ascending: true }),
-    sb.from("hero_banners").select("*").order("sort_order", { ascending: true }),
-    sb.from("products").select("category_id, is_active, is_unclassified"),
-  ]);
+  const [catsRes, subsRes, typesRes, bannersRes, countsRes, settingsRes] =
+    await Promise.all([
+      sb.from("categories").select("*").order("sort_order", { ascending: true }),
+      sb.from("subcategories").select("*").order("sort_order", { ascending: true }),
+      sb.from("product_types").select("*").order("sort_order", { ascending: true }),
+      sb.from("hero_banners").select("*").order("sort_order", { ascending: true }),
+      sb.from("products").select("category_id, is_active, is_unclassified"),
+      sb
+        .from("store_settings")
+        .select("whatsapp_contacts")
+        .eq("id", "default")
+        .maybeSingle(),
+    ]);
 
   if (catsRes.error) {
     throw new Error(`Supabase metadata error: ${catsRes.error.message}`);
@@ -276,12 +285,29 @@ async function buildSupabaseMeta(includeInactive: boolean): Promise<CatalogueSna
     .filter((b) => includeInactive || b.is_active)
     .map(normalizeBanner);
 
+  let whatsapp_contacts: WhatsAppContact[] = [];
+  if (!settingsRes.error && settingsRes.data?.whatsapp_contacts) {
+    try {
+      const rawContacts = Array.isArray(settingsRes.data.whatsapp_contacts)
+        ? (settingsRes.data.whatsapp_contacts as Array<{
+            id?: string;
+            label?: string;
+            number?: string;
+          }>)
+        : [];
+      whatsapp_contacts = sanitizeWhatsAppContacts(rawContacts);
+    } catch {
+      whatsapp_contacts = [];
+    }
+  }
+
   return {
     categories,
     subcategories,
     product_types,
     products: [],
     hero_banners,
+    whatsapp_contacts,
     categoryCounts,
     totalActiveCount,
     unclassifiedCount,
@@ -354,6 +380,9 @@ export async function getCatalogueMeta(options?: {
       .filter((b) => includeInactive || b.is_active)
       .sort((a, b) => a.sort_order - b.sort_order)
       .map(normalizeBanner),
+    whatsapp_contacts: Array.isArray(db.whatsapp_contacts)
+      ? db.whatsapp_contacts
+      : [],
     categoryCounts,
     totalActiveCount,
     unclassifiedCount,
@@ -2053,6 +2082,42 @@ export async function reorderHeroBanners(orderedIds: string[]): Promise<void> {
     db.hero_banners.sort((a, b) => a.sort_order - b.sort_order);
     await writeLocalDb(db);
     invalidateCatalogueCache();
+  });
+}
+
+export async function getWhatsAppContacts(): Promise<WhatsAppContact[]> {
+  const meta = await getCatalogueMeta();
+  return meta.whatsapp_contacts ?? [];
+}
+
+export async function updateWhatsAppContacts(
+  input: Array<{ id?: string; label?: string; number?: string }>
+): Promise<WhatsAppContact[]> {
+  const contacts = sanitizeWhatsAppContacts(input);
+
+  if (isSupabaseAdminConfigured()) {
+    const sb = getSupabaseAdminClient()!;
+    const { error } = await sb.from("store_settings").upsert(
+      {
+        id: "default",
+        whatsapp_contacts: contacts,
+        updated_at: nowIso(),
+      },
+      { onConflict: "id" }
+    );
+    if (error) {
+      throw new Error(error.message);
+    }
+    invalidateCatalogueCache();
+    return contacts;
+  }
+
+  return withWriteLock(async () => {
+    const db = await readLocalDb();
+    db.whatsapp_contacts = contacts;
+    await writeLocalDb(db);
+    invalidateCatalogueCache();
+    return contacts;
   });
 }
 

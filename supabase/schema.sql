@@ -258,6 +258,23 @@ CREATE POLICY "Admins update jewellery-media" ON storage.objects
 CREATE POLICY "Admins delete jewellery-media" ON storage.objects
   FOR DELETE USING (bucket_id = 'jewellery-media' AND public.is_admin());
 
+-- 8. Store Settings (WhatsApp contact numbers, 100% free click-to-chat)
+CREATE TABLE IF NOT EXISTS public.store_settings (
+  id TEXT PRIMARY KEY DEFAULT 'default',
+  whatsapp_contacts JSONB NOT NULL DEFAULT '[]'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.store_settings ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Public read store_settings" ON public.store_settings;
+CREATE POLICY "Public read store_settings" ON public.store_settings
+  FOR SELECT USING (TRUE);
+
+DROP POLICY IF EXISTS "Admins manage store_settings" ON public.store_settings;
+CREATE POLICY "Admins manage store_settings" ON public.store_settings
+  FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
+
 -- ============================================================================
 -- EXPLICIT SCHEMA & TABLE GRANTS FOR SUPABASE ROLES (ANON / AUTH / SERVICE_ROLE)
 -- ============================================================================
