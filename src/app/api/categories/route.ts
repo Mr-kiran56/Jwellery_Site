@@ -7,6 +7,9 @@ import {
   deleteCategory,
   deleteProductType,
   deleteSubcategory,
+  updateCategoryName,
+  updateProductTypeName,
+  updateSubcategoryName,
 } from "@/lib/data-store";
 
 export async function POST(request: Request) {
@@ -72,6 +75,55 @@ export async function POST(request: Request) {
       {
         error:
           err instanceof Error ? err.message : "Failed to create category item.",
+      },
+      { status: 400 }
+    );
+  }
+}
+
+export async function PATCH(request: Request) {
+  if (!(await isAdminAuthenticated())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const body = (await request.json()) as {
+      kind: "category" | "subcategory" | "product_type";
+      id: string;
+      name: string;
+    };
+
+    if (!body.id || !body.name?.trim()) {
+      return NextResponse.json(
+        { error: "Both id and name are required." },
+        { status: 400 }
+      );
+    }
+
+    if (body.kind === "category") {
+      const category = await updateCategoryName(body.id, body.name);
+      return NextResponse.json({ category });
+    }
+
+    if (body.kind === "subcategory") {
+      const subcategory = await updateSubcategoryName(body.id, body.name);
+      return NextResponse.json({ subcategory });
+    }
+
+    if (body.kind === "product_type") {
+      const product_type = await updateProductTypeName(body.id, body.name);
+      return NextResponse.json({ product_type });
+    }
+
+    return NextResponse.json(
+      { error: "Invalid category kind." },
+      { status: 400 }
+    );
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error ? err.message : "Failed to rename item.",
       },
       { status: 400 }
     );

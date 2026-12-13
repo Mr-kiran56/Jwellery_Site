@@ -675,6 +675,54 @@ export async function createCategory(input: {
   });
 }
 
+export async function updateCategoryName(
+  id: string,
+  nameInput: string
+): Promise<Category> {
+  const name = nameInput.trim();
+  if (!name) throw new Error("Category name is required.");
+  const slug = slugify(name);
+  if (!slug) throw new Error("Invalid category name.");
+  const now = nowIso();
+
+  if (isSupabaseAdminConfigured()) {
+    const sb = getSupabaseAdminClient()!;
+    const { data: conflict } = await sb
+      .from("categories")
+      .select("id")
+      .eq("slug", slug)
+      .neq("id", id)
+      .limit(1);
+    if (conflict && conflict.length > 0) {
+      throw new Error(`Another category named "${name}" already exists.`);
+    }
+    const { data, error } = await sb
+      .from("categories")
+      .update({ name, slug, updated_at: now })
+      .eq("id", id)
+      .select()
+      .single();
+    if (error || !data) {
+      throw new Error(error?.message || "Failed to rename category.");
+    }
+    return data as Category;
+  }
+
+  return withWriteLock(async () => {
+    const db = await readLocalDb();
+    const target = db.categories.find((c) => c.id === id);
+    if (!target) throw new Error("Category not found.");
+    if (db.categories.some((c) => c.id !== id && c.slug === slug)) {
+      throw new Error(`Another category named "${name}" already exists.`);
+    }
+    target.name = name;
+    target.slug = slug;
+    target.updated_at = now;
+    await writeLocalDb(db);
+    return target;
+  });
+}
+
 export async function deleteCategory(id: string): Promise<boolean> {
   if (isSupabaseAdminConfigured()) {
     const sb = getSupabaseAdminClient()!;
@@ -757,6 +805,70 @@ export async function createSubcategory(input: {
   });
 }
 
+export async function updateSubcategoryName(
+  id: string,
+  nameInput: string
+): Promise<Subcategory> {
+  const name = nameInput.trim();
+  if (!name) throw new Error("Subcategory name is required.");
+  const slug = slugify(name);
+  if (!slug) throw new Error("Invalid subcategory name.");
+  const now = nowIso();
+
+  if (isSupabaseAdminConfigured()) {
+    const sb = getSupabaseAdminClient()!;
+    const { data: current, error: fetchErr } = await sb
+      .from("subcategories")
+      .select("category_id")
+      .eq("id", id)
+      .single();
+    if (fetchErr || !current) {
+      throw new Error(fetchErr?.message || "Subcategory not found.");
+    }
+    const { data: conflict } = await sb
+      .from("subcategories")
+      .select("id")
+      .eq("category_id", current.category_id)
+      .eq("slug", slug)
+      .neq("id", id)
+      .limit(1);
+    if (conflict && conflict.length > 0) {
+      throw new Error(`Subcategory "${name}" already exists in this category.`);
+    }
+    const { data, error } = await sb
+      .from("subcategories")
+      .update({ name, slug, updated_at: now })
+      .eq("id", id)
+      .select()
+      .single();
+    if (error || !data) {
+      throw new Error(error?.message || "Failed to rename subcategory.");
+    }
+    return data as Subcategory;
+  }
+
+  return withWriteLock(async () => {
+    const db = await readLocalDb();
+    const target = db.subcategories.find((s) => s.id === id);
+    if (!target) throw new Error("Subcategory not found.");
+    if (
+      db.subcategories.some(
+        (s) =>
+          s.id !== id &&
+          s.category_id === target.category_id &&
+          s.slug === slug
+      )
+    ) {
+      throw new Error(`Subcategory "${name}" already exists in this category.`);
+    }
+    target.name = name;
+    target.slug = slug;
+    target.updated_at = now;
+    await writeLocalDb(db);
+    return target;
+  });
+}
+
 export async function deleteSubcategory(id: string): Promise<boolean> {
   if (isSupabaseAdminConfigured()) {
     const sb = getSupabaseAdminClient()!;
@@ -828,6 +940,68 @@ export async function createProductType(input: {
     db.product_types.push(pt);
     await writeLocalDb(db);
     return pt;
+  });
+}
+
+export async function updateProductTypeName(
+  id: string,
+  nameInput: string
+): Promise<ProductType> {
+  const name = nameInput.trim();
+  if (!name) throw new Error("Style name is required.");
+  const slug = slugify(name);
+  if (!slug) throw new Error("Invalid style name.");
+
+  if (isSupabaseAdminConfigured()) {
+    const sb = getSupabaseAdminClient()!;
+    const { data: current, error: fetchErr } = await sb
+      .from("product_types")
+      .select("category_id")
+      .eq("id", id)
+      .single();
+    if (fetchErr || !current) {
+      throw new Error(fetchErr?.message || "Style type not found.");
+    }
+    const { data: conflict } = await sb
+      .from("product_types")
+      .select("id")
+      .eq("category_id", current.category_id)
+      .eq("slug", slug)
+      .neq("id", id)
+      .limit(1);
+    if (conflict && conflict.length > 0) {
+      throw new Error(`Style "${name}" already exists in this category.`);
+    }
+    const { data, error } = await sb
+      .from("product_types")
+      .update({ name, slug })
+      .eq("id", id)
+      .select()
+      .single();
+    if (error || !data) {
+      throw new Error(error?.message || "Failed to rename style.");
+    }
+    return data as ProductType;
+  }
+
+  return withWriteLock(async () => {
+    const db = await readLocalDb();
+    const target = db.product_types.find((t) => t.id === id);
+    if (!target) throw new Error("Style type not found.");
+    if (
+      db.product_types.some(
+        (t) =>
+          t.id !== id &&
+          t.category_id === target.category_id &&
+          t.slug === slug
+      )
+    ) {
+      throw new Error(`Style "${name}" already exists in this category.`);
+    }
+    target.name = name;
+    target.slug = slug;
+    await writeLocalDb(db);
+    return target;
   });
 }
 

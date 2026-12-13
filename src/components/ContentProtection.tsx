@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
+import { BRAND_CONFIG } from "@/config/brand";
 
 /**
  * Multi-layer browser deterrence against casual saving, dragging, printing, and key-based captures.
@@ -88,7 +89,7 @@ export function ContentProtection() {
     >
       <div className="text-center px-6">
         <p className="font-display text-2xl font-semibold text-[#641E2B]">
-          SWARNA FINE JEWELLERY
+          {BRAND_CONFIG.name} {BRAND_CONFIG.subtitle}
         </p>
         <p className="mt-1 text-xs uppercase tracking-[0.2em] text-[#8A6D3B]">
           Protected Design Showcase

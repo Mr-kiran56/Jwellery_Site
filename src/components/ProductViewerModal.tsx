@@ -599,14 +599,6 @@ export function ProductViewerModal() {
                     </dd>
                   </div>
                 )}
-                {productType && (
-                  <div className="flex justify-between gap-4 border-t border-[#FAF8F3] pt-2">
-                    <dt className="text-[#282522]/60">Style Type</dt>
-                    <dd className="font-medium text-[#282522]">
-                      {productType.name}
-                    </dd>
-                  </div>
-                )}
                 {activeProduct.purity && (
                   <div className="flex justify-between gap-4 border-t border-[#FAF8F3] pt-2">
                     <dt className="text-[#282522]/60">Gold Purity</dt>
@@ -620,14 +612,6 @@ export function ProductViewerModal() {
                     <dt className="text-[#282522]/60">Approx. Weight</dt>
                     <dd className="font-medium text-[#282522]">
                       {activeProduct.weight_grams}
-                    </dd>
-                  </div>
-                )}
-                {activeProduct.metal_color && (
-                  <div className="flex justify-between gap-4 border-t border-[#FAF8F3] pt-2">
-                    <dt className="text-[#282522]/60">Metal Tone</dt>
-                    <dd className="font-medium text-[#282522]">
-                      {activeProduct.metal_color}
                     </dd>
                   </div>
                 )}

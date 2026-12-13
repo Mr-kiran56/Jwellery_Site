@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { BRAND_CONFIG } from "@/config/brand";
 import { BrandLogo } from "./BrandLogo";
 
-const SPLASH_SESSION_KEY = "swarna_splash_seen_v1";
+const SPLASH_SESSION_KEY = "simhachala_splash_seen_v1";
 
 export function SplashScreen() {
   const [visible, setVisible] = useState(true);

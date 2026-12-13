@@ -1,7 +1,7 @@
 export const BRAND_CONFIG = {
   /** Change this 1–2 word brand name anytime to update splash, header, title & footer */
-  name: "SWARNA",
-  subtitle: "FINE JEWELLERY",
+  name: "SIMHACHALA",
+  subtitle: "GOLD CASTING",
   tagline: "Timeless Indian Craftsmanship, Curated for Every Moment",
   splashDurationMs: 2000,
   colors: {

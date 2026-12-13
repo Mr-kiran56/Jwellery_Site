@@ -25,7 +25,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: `${BRAND_CONFIG.name} ${BRAND_CONFIG.subtitle} | Fine Jewellery Showcase`,
+  title: `${BRAND_CONFIG.name} ${BRAND_CONFIG.subtitle} | Jewellery Showcase`,
   description: BRAND_CONFIG.tagline,
 };
 

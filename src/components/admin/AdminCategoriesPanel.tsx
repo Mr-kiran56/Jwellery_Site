@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
-import { FolderTree, Plus, Trash2 } from "lucide-react";
+import { Check, FolderTree, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useCatalogue } from "@/components/CatalogueProvider";
+
+type CategoryItemKind = "category" | "subcategory" | "product_type";
 
 export function AdminCategoriesPanel({
   onChanged,
@@ -21,6 +23,11 @@ export function AdminCategoriesPanel({
   const [subName, setSubName] = useState("");
   const [typeName, setTypeName] = useState("");
   const [typeSubId, setTypeSubId] = useState("");
+  const [editingItem, setEditingItem] = useState<{
+    kind: CategoryItemKind;
+    id: string;
+  } | null>(null);
+  const [editingValue, setEditingValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -33,6 +40,50 @@ export function AdminCategoriesPanel({
   const types = snapshot.product_types.filter(
     (t) => t.category_id === selectedCatId
   );
+
+  const startEdit = (kind: CategoryItemKind, id: string, currentName: string) => {
+    setError("");
+    setEditingItem({ kind, id });
+    setEditingValue(currentName);
+  };
+
+  const cancelEdit = () => {
+    setEditingItem(null);
+    setEditingValue("");
+  };
+
+  const saveEdit = async () => {
+    if (!editingItem) return;
+    const trimmed = editingValue.trim();
+    if (!trimmed) {
+      setError("Name cannot be empty.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/categories", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: editingItem.kind,
+          id: editingItem.id,
+          name: trimmed,
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to update name.");
+      }
+      setEditingItem(null);
+      setEditingValue("");
+      await onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update name.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const addCategory = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -83,10 +134,14 @@ export function AdminCategoriesPanel({
           name: subName.trim(),
         }),
       });
-      if (res.ok) {
-        setSubName("");
-        await onChanged();
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to add subcategory.");
       }
+      setSubName("");
+      await onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to add subcategory.");
     } finally {
       setBusy(false);
     }
@@ -108,17 +163,21 @@ export function AdminCategoriesPanel({
           name: typeName.trim(),
         }),
       });
-      if (res.ok) {
-        setTypeName("");
-        await onChanged();
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to add style type.");
       }
+      setTypeName("");
+      await onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to add style type.");
     } finally {
       setBusy(false);
     }
   };
 
   const removeItem = async (
-    kind: "category" | "subcategory" | "product_type",
+    kind: CategoryItemKind,
     id: string,
     label: string
   ) => {
@@ -128,13 +187,31 @@ export function AdminCategoriesPanel({
         : "";
     if (!window.confirm(`Delete ${kind.replace("_", " ")} "${label}"?${extraWarn}`))
       return;
-    await fetch(`/api/categories?kind=${kind}&id=${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
-    if (kind === "category" && selectedCatId === id) {
-      setSelectedCatId(snapshot.categories.find((c) => c.id !== id)?.id || "");
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch(
+        `/api/categories?kind=${kind}&id=${encodeURIComponent(id)}`,
+        {
+          method: "DELETE",
+        }
+      );
+      if (!res.ok) {
+        const data = (await res.json()) as { error?: string };
+        throw new Error(data.error || "Failed to delete item.");
+      }
+      if (editingItem?.kind === kind && editingItem.id === id) {
+        cancelEdit();
+      }
+      if (kind === "category" && selectedCatId === id) {
+        setSelectedCatId(snapshot.categories.find((c) => c.id !== id)?.id || "");
+      }
+      await onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete item.");
+    } finally {
+      setBusy(false);
     }
-    await onChanged();
   };
 
   return (
@@ -146,7 +223,7 @@ export function AdminCategoriesPanel({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: Primary Categories (Dynamic — Add / Select / Remove) */}
+        {/* Left: Primary Categories (Add / Rename / Select / Remove) */}
         <div className="lg:col-span-5 rounded-2xl bg-white border border-[#B79555]/30 p-5 shadow-sm space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-[#FAF8F3]">
             <div className="flex items-center gap-2">
@@ -210,64 +287,131 @@ export function AdminCategoriesPanel({
                 (p) => p.category_id === cat.id
               ).length;
               const active = cat.id === selectedCatId;
+              const isEditing =
+                editingItem?.kind === "category" && editingItem.id === cat.id;
+
               return (
                 <div
                   key={cat.id}
-                  className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 transition-all ${
+                  className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 transition-all ${
                     active
                       ? "bg-[#641E2B] border-[#641E2B] text-[#FAF8F3]"
                       : "bg-[#FAF8F3]/60 border-[#B79555]/25 text-[#282522] hover:border-[#641E2B]/50"
                   }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedCatId(cat.id);
-                      setTypeSubId("");
-                    }}
-                    className="flex-1 text-left min-w-0"
-                  >
-                    <div className="text-sm font-medium truncate">{cat.name}</div>
-                    <div
-                      className={`text-[10px] uppercase tracking-wider ${
-                        active ? "text-[#DFCA9F]" : "text-[#8A6D3B]"
-                      }`}
-                    >
-                      {cat.fixed_gender
-                        ? `${cat.fixed_gender} Only`
-                        : cat.allowed_genders.join(" · ")}
+                  {isEditing ? (
+                    <div className="flex flex-1 items-center gap-1.5 min-w-0">
+                      <input
+                        type="text"
+                        autoFocus
+                        value={editingValue}
+                        onChange={(e) => setEditingValue(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void saveEdit();
+                          } else if (e.key === "Escape") {
+                            cancelEdit();
+                          }
+                        }}
+                        aria-label={`Edit ${cat.name} name`}
+                        className="flex-1 min-w-0 rounded-lg border border-[#B79555]/60 bg-white px-2.5 py-1.5 text-xs font-medium text-[#282522] focus:border-[#641E2B] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={busy || !editingValue.trim()}
+                        title="Save name"
+                        onClick={() => void saveEdit()}
+                        className="p-1.5 rounded-lg bg-[#B79555] text-white hover:bg-[#9C7D42] disabled:opacity-50"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Cancel"
+                        onClick={cancelEdit}
+                        className={`p-1.5 rounded-lg transition-colors ${
+                          active
+                            ? "text-[#DFCA9F] hover:bg-white/15 hover:text-white"
+                            : "text-[#282522]/55 hover:bg-black/5"
+                        }`}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                  </button>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                        active
-                          ? "bg-white/20 text-white"
-                          : "bg-white text-[#641E2B]"
-                      }`}
-                    >
-                      {count}
-                    </span>
-                    <button
-                      type="button"
-                      title={`Delete ${cat.name}`}
-                      onClick={() => removeItem("category", cat.id, cat.name)}
-                      className={`p-1 rounded-lg transition-colors ${
-                        active
-                          ? "text-[#DFCA9F] hover:bg-white/15 hover:text-white"
-                          : "text-[#282522]/40 hover:text-red-600"
-                      }`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCatId(cat.id);
+                          setTypeSubId("");
+                        }}
+                        className="flex-1 text-left min-w-0"
+                      >
+                        <div className="text-sm font-medium truncate">
+                          {cat.name}
+                        </div>
+                        <div
+                          className={`text-[10px] uppercase tracking-wider ${
+                            active ? "text-[#DFCA9F]" : "text-[#8A6D3B]"
+                          }`}
+                        >
+                          {cat.fixed_gender
+                            ? `${cat.fixed_gender} Only`
+                            : cat.allowed_genders.join(" · ")}
+                        </div>
+                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                            active
+                              ? "bg-white/20 text-white"
+                              : "bg-white text-[#641E2B]"
+                          }`}
+                        >
+                          {count}
+                        </span>
+                        <button
+                          type="button"
+                          title={`Edit ${cat.name} name`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            startEdit("category", cat.id, cat.name);
+                          }}
+                          className={`p-1 rounded-lg transition-colors ${
+                            active
+                              ? "text-[#DFCA9F] hover:bg-white/15 hover:text-white"
+                              : "text-[#282522]/45 hover:text-[#641E2B]"
+                          }`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title={`Delete ${cat.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void removeItem("category", cat.id, cat.name);
+                          }}
+                          className={`p-1 rounded-lg transition-colors ${
+                            active
+                              ? "text-[#DFCA9F] hover:bg-white/15 hover:text-white"
+                              : "text-[#282522]/40 hover:text-red-600"
+                          }`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
               );
             })}
           </div>
         </div>
 
-        {/* Right: Dynamic Subcategories & Product Types */}
+        {/* Right: Dynamic Subcategories & Product Types / Styles */}
         <div className="lg:col-span-7 space-y-6">
           <div className="rounded-2xl bg-white border border-[#B79555]/30 p-5 shadow-sm">
             <h3 className="font-display text-lg font-semibold text-[#282522]">
@@ -279,7 +423,9 @@ export function AdminCategoriesPanel({
                 type="text"
                 value={subName}
                 onChange={(e) => setSubName(e.target.value)}
-                placeholder={`Add subcategory for ${selectedCategory?.name || "category"}...`}
+                placeholder={`Add subcategory for ${
+                  selectedCategory?.name || "category"
+                }...`}
                 className="flex-1 rounded-xl border border-[#B79555]/40 px-3.5 py-2 text-sm focus:border-[#641E2B] focus:outline-none"
               />
               <button
@@ -298,21 +444,76 @@ export function AdminCategoriesPanel({
                   No subcategories yet. Add one above.
                 </p>
               ) : (
-                subs.map((s) => (
-                  <div
-                    key={s.id}
-                    className="inline-flex items-center gap-2 rounded-full border border-[#B79555]/35 bg-[#FAF8F3] px-3.5 py-1.5 text-xs font-medium text-[#282522]"
-                  >
-                    <span>{s.name}</span>
-                    <button
-                      type="button"
-                      onClick={() => removeItem("subcategory", s.id, s.name)}
-                      className="text-[#282522]/45 hover:text-red-600"
+                subs.map((s) => {
+                  const isEditing =
+                    editingItem?.kind === "subcategory" &&
+                    editingItem.id === s.id;
+                  return isEditing ? (
+                    <div
+                      key={s.id}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#641E2B]/60 bg-white px-2.5 py-1 text-xs shadow-xs"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))
+                      <input
+                        type="text"
+                        autoFocus
+                        value={editingValue}
+                        onChange={(e) => setEditingValue(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void saveEdit();
+                          } else if (e.key === "Escape") {
+                            cancelEdit();
+                          }
+                        }}
+                        aria-label={`Edit ${s.name} name`}
+                        className="w-36 sm:w-44 bg-transparent text-xs font-medium text-[#282522] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={busy || !editingValue.trim()}
+                        title="Save name"
+                        onClick={() => void saveEdit()}
+                        className="p-1 rounded-full bg-[#641E2B] text-white hover:bg-[#4A141F] disabled:opacity-50"
+                      >
+                        <Check className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Cancel"
+                        onClick={cancelEdit}
+                        className="p-1 rounded-full text-[#282522]/55 hover:bg-black/5"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      key={s.id}
+                      className="inline-flex items-center gap-2 rounded-full border border-[#B79555]/35 bg-[#FAF8F3] px-3.5 py-1.5 text-xs font-medium text-[#282522]"
+                    >
+                      <span>{s.name}</span>
+                      <button
+                        type="button"
+                        title={`Edit ${s.name} name`}
+                        onClick={() => startEdit("subcategory", s.id, s.name)}
+                        className="text-[#282522]/45 hover:text-[#641E2B]"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        title={`Delete ${s.name}`}
+                        onClick={() =>
+                          void removeItem("subcategory", s.id, s.name)
+                        }
+                        className="text-[#282522]/45 hover:text-red-600"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>
@@ -362,21 +563,76 @@ export function AdminCategoriesPanel({
                   No product types defined yet for this category.
                 </p>
               ) : (
-                types.map((t) => (
-                  <div
-                    key={t.id}
-                    className="inline-flex items-center gap-2 rounded-lg border border-[#B79555]/30 bg-white px-3 py-1.5 text-xs text-[#282522]"
-                  >
-                    <span>{t.name}</span>
-                    <button
-                      type="button"
-                      onClick={() => removeItem("product_type", t.id, t.name)}
-                      className="text-[#282522]/45 hover:text-red-600"
+                types.map((t) => {
+                  const isEditing =
+                    editingItem?.kind === "product_type" &&
+                    editingItem.id === t.id;
+                  return isEditing ? (
+                    <div
+                      key={t.id}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#641E2B]/60 bg-white px-2.5 py-1 text-xs shadow-xs"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))
+                      <input
+                        type="text"
+                        autoFocus
+                        value={editingValue}
+                        onChange={(e) => setEditingValue(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void saveEdit();
+                          } else if (e.key === "Escape") {
+                            cancelEdit();
+                          }
+                        }}
+                        aria-label={`Edit ${t.name} name`}
+                        className="w-32 sm:w-40 bg-transparent text-xs font-medium text-[#282522] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={busy || !editingValue.trim()}
+                        title="Save name"
+                        onClick={() => void saveEdit()}
+                        className="p-1 rounded-md bg-[#641E2B] text-white hover:bg-[#4A141F] disabled:opacity-50"
+                      >
+                        <Check className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Cancel"
+                        onClick={cancelEdit}
+                        className="p-1 rounded-md text-[#282522]/55 hover:bg-black/5"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      key={t.id}
+                      className="inline-flex items-center gap-2 rounded-lg border border-[#B79555]/30 bg-white px-3 py-1.5 text-xs text-[#282522]"
+                    >
+                      <span>{t.name}</span>
+                      <button
+                        type="button"
+                        title={`Edit ${t.name} name`}
+                        onClick={() => startEdit("product_type", t.id, t.name)}
+                        className="text-[#282522]/45 hover:text-[#641E2B]"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        title={`Delete ${t.name}`}
+                        onClick={() =>
+                          void removeItem("product_type", t.id, t.name)
+                        }
+                        className="text-[#282522]/45 hover:text-red-600"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>

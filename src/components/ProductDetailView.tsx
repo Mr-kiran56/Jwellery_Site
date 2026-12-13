@@ -271,9 +271,6 @@ export function ProductDetailView({ product }: { product: Product }) {
   const subcategory = snapshot.subcategories.find(
     (s) => s.id === liveProduct.subcategory_id
   );
-  const productType = snapshot.product_types.find(
-    (t) => t.id === liveProduct.product_type_id
-  );
   const isFavourite = favouriteIds.includes(liveProduct.id);
 
   const stepSlide = (dir: 1 | -1) => {
@@ -759,34 +756,34 @@ export function ProductDetailView({ product }: { product: Product }) {
           )}
 
           {/* Quick Spec Highlight Pills (Amazon-style at-a-glance specs) */}
-          {(liveProduct.purity ||
-            liveProduct.weight_grams ||
-            liveProduct.metal_color) && (
-            <div className="grid grid-cols-3 gap-2.5">
-              <div className="rounded-2xl bg-white border border-[#B79555]/25 p-3 text-center">
-                <div className="text-[10px] uppercase tracking-wider text-[#8A6D3B]">
-                  Purity
+          {(liveProduct.purity || liveProduct.weight_grams) && (
+            <div
+              className={`grid gap-2.5 ${
+                liveProduct.purity && liveProduct.weight_grams
+                  ? "grid-cols-2"
+                  : "grid-cols-1"
+              }`}
+            >
+              {liveProduct.purity && (
+                <div className="rounded-2xl bg-white border border-[#B79555]/25 p-3 text-center">
+                  <div className="text-[10px] uppercase tracking-wider text-[#8A6D3B]">
+                    Purity
+                  </div>
+                  <div className="mt-1 text-xs sm:text-sm font-semibold text-[#641E2B]">
+                    {liveProduct.purity}
+                  </div>
                 </div>
-                <div className="mt-1 text-xs sm:text-sm font-semibold text-[#641E2B]">
-                  {liveProduct.purity || "BIS Hallmarked"}
+              )}
+              {liveProduct.weight_grams && (
+                <div className="rounded-2xl bg-white border border-[#B79555]/25 p-3 text-center">
+                  <div className="text-[10px] uppercase tracking-wider text-[#8A6D3B]">
+                    Approx. Weight
+                  </div>
+                  <div className="mt-1 text-xs sm:text-sm font-semibold text-[#282522]">
+                    {liveProduct.weight_grams}
+                  </div>
                 </div>
-              </div>
-              <div className="rounded-2xl bg-white border border-[#B79555]/25 p-3 text-center">
-                <div className="text-[10px] uppercase tracking-wider text-[#8A6D3B]">
-                  Approx. Weight
-                </div>
-                <div className="mt-1 text-xs sm:text-sm font-semibold text-[#282522]">
-                  {liveProduct.weight_grams || "Standard"}
-                </div>
-              </div>
-              <div className="rounded-2xl bg-white border border-[#B79555]/25 p-3 text-center">
-                <div className="text-[10px] uppercase tracking-wider text-[#8A6D3B]">
-                  Metal Finish
-                </div>
-                <div className="mt-1 text-xs sm:text-sm font-semibold text-[#282522]">
-                  {liveProduct.metal_color || "Fine Gold"}
-                </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -842,14 +839,6 @@ export function ProductDetailView({ product }: { product: Product }) {
                   </dd>
                 </div>
               )}
-              {productType && (
-                <div className="flex justify-between gap-4 py-2.5">
-                  <dt className="text-[#282522]/60">Style Type</dt>
-                  <dd className="font-medium text-[#282522]">
-                    {productType.name}
-                  </dd>
-                </div>
-              )}
               {liveProduct.purity && (
                 <div className="flex justify-between gap-4 py-2.5">
                   <dt className="text-[#282522]/60">Gold Purity</dt>
@@ -863,14 +852,6 @@ export function ProductDetailView({ product }: { product: Product }) {
                   <dt className="text-[#282522]/60">Approx. Weight</dt>
                   <dd className="font-medium text-[#282522]">
                     {liveProduct.weight_grams}
-                  </dd>
-                </div>
-              )}
-              {liveProduct.metal_color && (
-                <div className="flex justify-between gap-4 py-2.5">
-                  <dt className="text-[#282522]/60">Metal Finish</dt>
-                  <dd className="font-medium text-[#282522]">
-                    {liveProduct.metal_color}
                   </dd>
                 </div>
               )}
