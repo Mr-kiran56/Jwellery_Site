@@ -153,13 +153,17 @@ export function AdminUploadPanel({
       let firstImageThumb = "";
       for (let i = 0; i < queue.length; i++) {
         const item = queue[i];
-        setProgressText(
-          `Uploading ${item.mediaType === "video" ? "video" : "image"} ${i + 1} of ${queue.length}...`
-        );
+        const label = item.mediaType === "video" ? "video" : "image";
+        setProgressText(`Uploading ${label} ${i + 1} of ${queue.length}...`);
         const upData = await uploadMediaFile({
           file: item.file,
           folder: "products",
           withThumbnail: item.mediaType === "image",
+          onProgress: (pct) => {
+            setProgressText(
+              `Uploading ${label} ${i + 1} of ${queue.length} (${pct}%)...`
+            );
+          },
         });
         if (item.mediaType === "image" && !firstImageUrl) {
           firstImageUrl = upData.image_url;

@@ -8,14 +8,57 @@ export interface UploadedMediaResult {
   media_type: MediaType;
 }
 
+function putViaXhr(
+  url: string,
+  file: File,
+  contentType: string,
+  onProgress?: (pct: number) => void
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url, true);
+    xhr.setRequestHeader("Content-Type", contentType);
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && onProgress) {
+        onProgress(Math.min(100, Math.round((evt.loaded / evt.total) * 100)));
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress?.(100);
+        resolve();
+      } else {
+        reject(new Error(`Direct R2 upload returned HTTP ${xhr.status}.`));
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(
+        new Error(
+          "Direct upload to Cloudflare R2 failed (network or CORS blocked)."
+        )
+      );
+    };
+
+    xhr.ontimeout = () => {
+      reject(new Error("Upload to Cloudflare R2 timed out."));
+    };
+
+    xhr.timeout = 300_000;
+    xhr.send(file);
+  });
+}
+
 async function uploadSingleFileDirect(
   file: File,
-  folder: "products" | "products/thumbs" | "banners"
+  folder: "products" | "products/thumbs" | "banners",
+  onProgress?: (pct: number) => void
 ): Promise<{ image_url: string; storage_path: string; media_type: MediaType }> {
   const isVideo =
     file.type.startsWith("video/") || /\.(mp4|webm|mov)$/i.test(file.name);
-  const contentType =
-    file.type || (isVideo ? "video/mp4" : "image/webp");
+  const contentType = file.type || (isVideo ? "video/mp4" : "image/webp");
 
   const presignRes = await fetch("/api/upload/presign", {
     method: "POST",
@@ -28,41 +71,54 @@ async function uploadSingleFileDirect(
     }),
   });
 
-  if (presignRes.ok) {
-    const presignData = (await presignRes.json()) as {
-      mode: "presigned" | "proxy";
-      uploadUrl?: string;
-      publicUrl?: string;
-      storagePath?: string;
-      media_type?: MediaType;
+  if (!presignRes.ok) {
+    const errBody = (await presignRes.json().catch(() => ({}))) as {
+      error?: string;
     };
+    throw new Error(
+      errBody.error ||
+        `Unable to prepare upload for ${file.name} (HTTP ${presignRes.status}).`
+    );
+  }
 
-    if (
-      presignData.mode === "presigned" &&
-      presignData.uploadUrl &&
-      presignData.publicUrl &&
-      presignData.storagePath
-    ) {
-      try {
-        const putRes = await fetch(presignData.uploadUrl, {
-          method: "PUT",
-          headers: { "Content-Type": contentType },
-          body: file,
-        });
-        if (putRes.ok) {
-          return {
-            image_url: presignData.publicUrl,
-            storage_path: presignData.storagePath,
-            media_type: presignData.media_type || (isVideo ? "video" : "image"),
-          };
-        }
-      } catch {
-        // Fallback smoothly to server upload endpoint if browser CORS blocks direct PUT
+  const presignData = (await presignRes.json()) as {
+    mode: "presigned" | "proxy";
+    uploadUrl?: string;
+    publicUrl?: string;
+    storagePath?: string;
+    media_type?: MediaType;
+  };
+
+  if (
+    presignData.mode === "presigned" &&
+    presignData.uploadUrl &&
+    presignData.publicUrl &&
+    presignData.storagePath
+  ) {
+    try {
+      await putViaXhr(presignData.uploadUrl, file, contentType, onProgress);
+      return {
+        image_url: presignData.publicUrl,
+        storage_path: presignData.storagePath,
+        media_type: presignData.media_type || (isVideo ? "video" : "image"),
+      };
+    } catch (directErr) {
+      // Only fall back to serverless proxy for small files (<4 MB) because Vercel caps API bodies at 4.5 MB
+      if (file.size > 4 * 1024 * 1024) {
+        throw directErr instanceof Error
+          ? directErr
+          : new Error(`Failed direct R2 upload for ${file.name}.`);
       }
     }
   }
 
-  // Fallback upload path (local dev mode or proxy fallback for smaller files)
+  // Local mode or small-file (<4 MB) fallback upload
+  if (file.size > 4 * 1024 * 1024 && presignData.mode === "proxy") {
+    throw new Error(
+      "Files larger than 4 MB require Cloudflare R2 environment variables in Vercel Settings."
+    );
+  }
+
   const fd = new FormData();
   fd.append("file", file);
   fd.append("folder", folder === "banners" ? "banners" : "products");
@@ -71,7 +127,9 @@ async function uploadSingleFileDirect(
     const errData = (await fallbackRes.json().catch(() => ({}))) as {
       error?: string;
     };
-    throw new Error(errData.error || `Failed to upload ${file.name}`);
+    throw new Error(
+      errData.error || `Failed to upload ${file.name} (HTTP ${fallbackRes.status}).`
+    );
   }
   const uploaded = (await fallbackRes.json()) as {
     image_url: string;
@@ -92,8 +150,13 @@ export async function uploadMediaFile(params: {
   file: File;
   folder: "products" | "banners";
   withThumbnail?: boolean;
+  onProgress?: (pct: number) => void;
 }): Promise<UploadedMediaResult> {
-  const main = await uploadSingleFileDirect(params.file, params.folder);
+  const main = await uploadSingleFileDirect(
+    params.file,
+    params.folder,
+    params.onProgress
+  );
 
   let thumbnailUrl = main.image_url;
   if (

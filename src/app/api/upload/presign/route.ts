@@ -77,12 +77,12 @@ export async function POST(request: Request) {
       );
     }
 
-    const maxBytes = isVideo ? 40 * 1024 * 1024 : 15 * 1024 * 1024;
+    const maxBytes = isVideo ? 120 * 1024 * 1024 : 15 * 1024 * 1024;
     if (fileSize <= 0 || fileSize > maxBytes) {
       return NextResponse.json(
         {
           error: isVideo
-            ? "Video must be smaller than 40 MB."
+            ? "Video must be smaller than 120 MB."
             : "Image must be smaller than 15 MB.",
         },
         { status: 400 }
@@ -97,7 +97,7 @@ export async function POST(request: Request) {
     const presigned = await createR2PresignedPutUrl({
       storagePath,
       contentType,
-      expiresInSeconds: 120,
+      expiresInSeconds: 300,
     });
 
     return NextResponse.json({
