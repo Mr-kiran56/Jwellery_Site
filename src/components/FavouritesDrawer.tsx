@@ -1,14 +1,14 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, Copy, Heart, Shield, Trash2, X } from "lucide-react";
+import { Check, Copy, Heart, Loader2, Shield, Trash2, X } from "lucide-react";
+import type { Product, ProductPageResult } from "@/lib/types";
 import { useCatalogue } from "./CatalogueProvider";
 import { FlexImage } from "./FlexImage";
 
 export function FavouritesDrawer() {
   const {
-    snapshot,
     favouriteIds,
     wishlistToken,
     wishlistExpiresAt,
@@ -18,13 +18,37 @@ export function FavouritesDrawer() {
     setFavouritesDrawerOpen,
   } = useCatalogue();
 
+  const [savedProducts, setSavedProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  if (!favouritesDrawerOpen) return null;
+  useEffect(() => {
+    if (!favouritesDrawerOpen) return;
+    if (favouriteIds.length === 0) {
+      setSavedProducts([]);
+      return;
+    }
 
-  const savedProducts = snapshot.products.filter((p) =>
-    favouriteIds.includes(p.id)
-  );
+    let cancelled = false;
+    setLoading(true);
+    fetch(`/api/products?ids=${encodeURIComponent(favouriteIds.join(","))}`)
+      .then((res) => (res.ok ? (res.json() as Promise<ProductPageResult>) : null))
+      .then((data) => {
+        if (!cancelled && data) {
+          setSavedProducts(data.products);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [favouritesDrawerOpen, favouriteIds]);
+
+  if (!favouritesDrawerOpen) return null;
 
   const daysLeft = wishlistExpiresAt
     ? Math.max(
@@ -60,7 +84,7 @@ export function FavouritesDrawer() {
           <div className="flex items-center gap-2">
             <Heart className="w-5 h-5 text-[#641E2B] fill-[#641E2B]" />
             <h2 className="font-display text-lg font-semibold text-[#282522]">
-              Your Wishlist ({savedProducts.length})
+              Your Wishlist ({favouriteIds.length})
             </h2>
           </div>
           <button
@@ -87,7 +111,12 @@ export function FavouritesDrawer() {
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
-          {savedProducts.length === 0 ? (
+          {loading ? (
+            <div className="flex items-center justify-center py-12 text-[#8A6D3B] gap-2 text-xs">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              Loading saved designs...
+            </div>
+          ) : savedProducts.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-center px-6 py-12">
               <div className="h-14 w-14 rounded-full bg-white border border-[#B79555]/30 flex items-center justify-center text-[#B79555]">
                 <Heart className="w-6 h-6" />
@@ -110,7 +139,11 @@ export function FavouritesDrawer() {
               >
                 <div className="h-16 w-16 shrink-0 rounded-lg overflow-hidden bg-white border border-[#FAF8F3]">
                   <FlexImage
-                    src={product.images[0]?.image_url || ""}
+                    src={
+                      product.images[0]?.thumbnail_url ||
+                      product.images[0]?.image_url ||
+                      ""
+                    }
                     alt={product.name}
                     width={product.images[0]?.width}
                     height={product.images[0]?.height}

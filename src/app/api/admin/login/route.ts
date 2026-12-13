@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     const proto = request.headers.get("x-forwarded-proto");
     const isHttps = proto === "https" || request.url.startsWith("https://");
 
-    const token = signAdminToken();
+    const token = await signAdminToken();
     const res = NextResponse.json({ authenticated: true });
     res.cookies.set(ADMIN_COOKIE_NAME, token, {
       httpOnly: true,

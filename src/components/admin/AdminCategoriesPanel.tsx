@@ -283,9 +283,7 @@ export function AdminCategoriesPanel({
 
           <div className="space-y-2 max-h-[52vh] overflow-y-auto pr-1">
             {snapshot.categories.map((cat) => {
-              const count = snapshot.products.filter(
-                (p) => p.category_id === cat.id
-              ).length;
+              const count = snapshot.categoryCounts?.[cat.id] ?? 0;
               const active = cat.id === selectedCatId;
               const isEditing =
                 editingItem?.kind === "category" && editingItem.id === cat.id;

@@ -10,6 +10,7 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { prepareImageForUpload, type PreparedImage } from "@/lib/client-image";
+import { uploadMediaFile } from "@/lib/client-upload";
 import { resolveGenderForCategory } from "@/lib/category-rules";
 import type { GenderType, MediaType } from "@/lib/types";
 import { useCatalogue } from "@/components/CatalogueProvider";
@@ -149,34 +150,28 @@ export function AdminUploadPanel({
       }> = [];
 
       let firstImageUrl = "";
+      let firstImageThumb = "";
       for (let i = 0; i < queue.length; i++) {
         const item = queue[i];
         setProgressText(
           `Uploading ${item.mediaType === "video" ? "video" : "image"} ${i + 1} of ${queue.length}...`
         );
-        const fd = new FormData();
-        fd.append("file", item.file);
-        fd.append("folder", "products");
-        const upRes = await fetch("/api/upload", { method: "POST", body: fd });
-        if (!upRes.ok) {
-          const d = (await upRes.json()) as { error?: string };
-          throw new Error(d.error || `Failed to upload ${item.file.name}`);
-        }
-        const upData = (await upRes.json()) as {
-          image_url: string;
-          storage_path: string;
-          media_type?: MediaType;
-        };
+        const upData = await uploadMediaFile({
+          file: item.file,
+          folder: "products",
+          withThumbnail: item.mediaType === "image",
+        });
         if (item.mediaType === "image" && !firstImageUrl) {
           firstImageUrl = upData.image_url;
+          firstImageThumb = upData.thumbnail_url;
         }
         uploadedAssets.push({
           image_url: upData.image_url,
           storage_path: upData.storage_path,
           thumbnail_url:
             item.mediaType === "video"
-              ? firstImageUrl || upData.image_url
-              : upData.image_url,
+              ? firstImageThumb || firstImageUrl || upData.image_url
+              : upData.thumbnail_url,
           media_type: item.mediaType,
           poster_url: item.mediaType === "video" ? firstImageUrl : "",
           width: item.width,
@@ -190,7 +185,7 @@ export function AdminUploadPanel({
         for (const a of uploadedAssets) {
           if (a.media_type === "video" && !a.poster_url) {
             a.poster_url = firstImageUrl;
-            a.thumbnail_url = firstImageUrl;
+            a.thumbnail_url = firstImageThumb || firstImageUrl;
           }
         }
       }

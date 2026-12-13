@@ -28,6 +28,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { prepareImageForUpload } from "@/lib/client-image";
+import { uploadMediaFile } from "@/lib/client-upload";
 import type { HeroBanner } from "@/lib/types";
 import { useCatalogue } from "@/components/CatalogueProvider";
 
@@ -214,15 +215,11 @@ export function AdminBannersPanel({
         | undefined;
 
       if (selectedFile) {
-        const fd = new FormData();
-        fd.append("file", selectedFile);
-        fd.append("folder", "banners");
-        const upRes = await fetch("/api/upload", { method: "POST", body: fd });
-        if (!upRes.ok) throw new Error("Banner image upload failed.");
-        const upData = (await upRes.json()) as {
-          image_url: string;
-          storage_path: string;
-        };
+        const upData = await uploadMediaFile({
+          file: selectedFile,
+          folder: "banners",
+          withThumbnail: false,
+        });
         imagePayload = {
           image_url: upData.image_url,
           storage_path: upData.storage_path,

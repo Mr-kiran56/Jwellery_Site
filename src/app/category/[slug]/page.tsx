@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { CatalogueBrowser } from "@/components/CatalogueBrowser";
-import { getCatalogueSnapshot } from "@/lib/data-store";
+import { getCatalogueMeta, queryProductsPage } from "@/lib/data-store";
 
 export const dynamic = "force-dynamic";
 
@@ -14,17 +14,28 @@ export default async function CategoryPage({
   const { slug } = await params;
   const query = await searchParams;
 
-  const snap = await getCatalogueSnapshot();
-  const matched = snap.categories.find((c) => c.slug === slug);
+  const meta = await getCatalogueMeta();
+  const matched = meta.categories.find((c) => c.slug === slug);
   if (!matched) {
     notFound();
   }
+
+  const initialGender = matched.fixed_gender || query.gender || "All";
+  const initialPage = await queryProductsPage({
+    offset: 0,
+    limit: 20,
+    categoryId: matched.id,
+    subcategorySlug: query.sub || undefined,
+    gender: initialGender,
+    includeInactive: false,
+  });
 
   return (
     <CatalogueBrowser
       initialCategorySlug={slug}
       initialSubcategorySlug={query.sub || ""}
-      initialGender={matched.fixed_gender || query.gender || "All"}
+      initialGender={initialGender}
+      initialPage={initialPage}
     />
   );
 }

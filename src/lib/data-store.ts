@@ -1,6 +1,4 @@
-import crypto from "crypto";
-import fs from "fs/promises";
-import path from "path";
+import { revalidateTag, unstable_cache } from "next/cache";
 import seededDbJson from "../../data/db.json";
 import {
   getOrientation,
@@ -8,6 +6,13 @@ import {
   resolveGenderForCategory,
   slugify,
 } from "./category-rules";
+import {
+  deleteR2Objects,
+  isR2Configured,
+  putR2Object,
+  resolveMediaUrl,
+} from "./r2";
+import { scoreProductMatch } from "./search-engine";
 import {
   getSupabaseAdminClient,
   isSupabaseAdminConfigured,
@@ -18,14 +23,13 @@ import type {
   DatabaseState,
   GenderType,
   HeroBanner,
+  HomeShowcaseData,
   Product,
   ProductImage,
+  ProductPageResult,
   ProductType,
   Subcategory,
 } from "./types";
-
-const DB_PATH = path.join(process.cwd(), "data", "db.json");
-const UPLOADS_DIR = path.join(process.cwd(), "public", "uploads");
 
 let writeQueue: Promise<unknown> = Promise.resolve();
 
@@ -39,11 +43,71 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+function randomUuid(): string {
+  return crypto.randomUUID();
+}
+
+function randomHex(byteLength = 4): string {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function invalidateCatalogueCache(): void {
+  try {
+    revalidateTag("catalogue");
+  } catch {
+    // Safe no-op outside Next.js HTTP lifecycle (e.g. CLI scripts)
+  }
+}
+
+function normalizeImage(img: ProductImage): ProductImage {
+  const imageUrl = resolveMediaUrl(img.image_url, img.storage_path);
+  let thumbPath: string | undefined;
+  if (img.thumbnail_url?.startsWith("/api/media/")) {
+    thumbPath = img.thumbnail_url.replace(/^\/api\/media\//, "");
+  }
+  const thumbnailUrl = thumbPath
+    ? resolveMediaUrl(img.thumbnail_url, thumbPath)
+    : img.thumbnail_url || imageUrl;
+  const posterUrl = img.poster_url
+    ? resolveMediaUrl(img.poster_url, img.storage_path)
+    : "";
+
+  return {
+    ...img,
+    image_url: imageUrl,
+    thumbnail_url: thumbnailUrl,
+    poster_url: posterUrl,
+  };
+}
+
+function normalizeProduct(p: Product): Product {
+  return {
+    ...p,
+    images: (p.images ?? []).map(normalizeImage),
+  };
+}
+
+function normalizeBanner(b: HeroBanner): HeroBanner {
+  return {
+    ...b,
+    image_url: resolveMediaUrl(b.image_url, b.storage_path),
+  };
+}
+
+function deriveThumbStoragePath(thumbnailUrl?: string): string | null {
+  if (!thumbnailUrl) return null;
+  const idx = thumbnailUrl.indexOf("products/thumbs/");
+  if (idx !== -1) return thumbnailUrl.slice(idx);
+  return null;
+}
+
 function createEmptyDb(): DatabaseState {
   const now = nowIso();
   return {
     categories: PRIMARY_CATEGORY_SPECS.map((spec, idx) => ({
-      id: crypto.randomUUID(),
+      id: randomUuid(),
       slug: spec.slug,
       name: spec.name,
       allowed_genders: [...spec.allowed_genders],
@@ -74,7 +138,10 @@ let inMemoryFallbackDb: DatabaseState | null = null;
 
 async function readLocalDb(): Promise<DatabaseState> {
   try {
-    const raw = await fs.readFile(DB_PATH, "utf8");
+    const fs = await import("fs/promises");
+    const path = await import("path");
+    const dbPath = path.join(process.cwd(), "data", "db.json");
+    const raw = await fs.readFile(dbPath, "utf8");
     const parsed = JSON.parse(raw) as DatabaseState;
     inMemoryFallbackDb = parsed;
     return parsed;
@@ -89,75 +156,176 @@ async function readLocalDb(): Promise<DatabaseState> {
 async function writeLocalDb(state: DatabaseState): Promise<void> {
   inMemoryFallbackDb = structuredClone(state);
   try {
-    await fs.mkdir(path.dirname(DB_PATH), { recursive: true });
-    const tmpPath = `${DB_PATH}.${process.pid}.${Date.now()}.tmp`;
+    const fs = await import("fs/promises");
+    const path = await import("path");
+    const dbPath = path.join(process.cwd(), "data", "db.json");
+    await fs.mkdir(path.dirname(dbPath), { recursive: true });
+    const tmpPath = `${dbPath}.${process.pid}.${Date.now()}.tmp`;
     await fs.writeFile(tmpPath, JSON.stringify(state, null, 2), "utf8");
-    await fs.rename(tmpPath, DB_PATH);
+    await fs.rename(tmpPath, dbPath);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === "EROFS" || code === "EACCES" || code === "EPERM") {
       throw new Error(
-        "This deployment is running on a read-only filesystem. Add your Supabase environment variables in Vercel Project Settings to save Admin changes."
+        "This deployment is running on a read-only filesystem. Configure Supabase environment variables to persist Admin changes."
       );
     }
     throw err;
   }
 }
 
-export async function getCatalogueSnapshot(options?: {
+async function deleteLocalFileIfPresent(url: string): Promise<void> {
+  if (!url.startsWith("/uploads/")) return;
+  try {
+    const fs = await import("fs/promises");
+    const path = await import("path");
+    await fs.unlink(path.join(process.cwd(), "public", url));
+  } catch {
+    // Ignore missing local files
+  }
+}
+
+async function fetchImagesForProducts(
+  sb: NonNullable<ReturnType<typeof getSupabaseAdminClient>>,
+  productIds: string[],
+  cardOnly = false
+): Promise<Map<string, ProductImage[]>> {
+  const map = new Map<string, ProductImage[]>();
+  if (productIds.length === 0) return map;
+
+  const selectCols = cardOnly
+    ? "id, product_id, image_url, storage_path, thumbnail_url, media_type, poster_url, width, height, aspect_ratio, orientation, sort_order, is_primary, created_at"
+    : "*";
+
+  const { data, error } = await sb
+    .from("product_images")
+    .select(selectCols)
+    .in("product_id", productIds)
+    .order("sort_order", { ascending: true });
+
+  if (error || !data) return map;
+
+  for (const raw of data as unknown as ProductImage[]) {
+    const img = normalizeImage(raw);
+    const list = map.get(img.product_id) ?? [];
+    list.push(img);
+    map.set(img.product_id, list);
+  }
+  return map;
+}
+
+async function buildSupabaseMeta(includeInactive: boolean): Promise<CatalogueSnapshot> {
+  const sb = getSupabaseAdminClient()!;
+
+  const [catsRes, subsRes, typesRes, bannersRes, countsRes] = await Promise.all([
+    sb.from("categories").select("*").order("sort_order", { ascending: true }),
+    sb.from("subcategories").select("*").order("sort_order", { ascending: true }),
+    sb.from("product_types").select("*").order("sort_order", { ascending: true }),
+    sb.from("hero_banners").select("*").order("sort_order", { ascending: true }),
+    sb.from("products").select("category_id, is_active, is_unclassified"),
+  ]);
+
+  if (catsRes.error) {
+    throw new Error(`Supabase metadata error: ${catsRes.error.message}`);
+  }
+
+  const categoryCounts: Record<string, number> = {};
+  let totalActiveCount = 0;
+  let unclassifiedCount = 0;
+
+  for (const row of (countsRes.data ?? []) as Array<{
+    category_id: string | null;
+    is_active: boolean;
+    is_unclassified: boolean;
+  }>) {
+    if (row.is_active && !row.is_unclassified) {
+      totalActiveCount++;
+      if (row.category_id) {
+        categoryCounts[row.category_id] =
+          (categoryCounts[row.category_id] ?? 0) + 1;
+      }
+    }
+    if (row.is_unclassified || !row.category_id) {
+      unclassifiedCount++;
+    }
+  }
+
+  const categories = ((catsRes.data ?? []) as Category[]).filter(
+    (c) => includeInactive || c.is_active
+  );
+  const subcategories = ((subsRes.data ?? []) as Subcategory[]).filter(
+    (s) => includeInactive || s.is_active
+  );
+  const product_types = ((typesRes.data ?? []) as ProductType[]).filter(
+    (t) => includeInactive || t.is_active
+  );
+  const hero_banners = ((bannersRes.data ?? []) as HeroBanner[])
+    .filter((b) => includeInactive || b.is_active)
+    .map(normalizeBanner);
+
+  return {
+    categories,
+    subcategories,
+    product_types,
+    products: [],
+    hero_banners,
+    categoryCounts,
+    totalActiveCount,
+    unclassifiedCount,
+    mode: "supabase",
+  };
+}
+
+const getCachedPublicMeta = unstable_cache(
+  async () => buildSupabaseMeta(false),
+  ["catalogue-meta-public"],
+  { revalidate: 120, tags: ["catalogue"] }
+);
+
+/**
+ * Lightweight catalogue metadata (categories, subcategories, product types,
+ * hero banners, and category counts) — avoids transferring thousands of products on navigation.
+ */
+export async function getCatalogueMeta(options?: {
   includeInactive?: boolean;
 }): Promise<CatalogueSnapshot> {
   const includeInactive = options?.includeInactive ?? false;
 
   if (isSupabaseAdminConfigured()) {
-    const sb = getSupabaseAdminClient()!;
-    const [catsRes, subsRes, typesRes, prodsRes, imgsRes, bannersRes] =
-      await Promise.all([
-        sb.from("categories").select("*").order("sort_order", { ascending: true }),
-        sb.from("subcategories").select("*").order("sort_order", { ascending: true }),
-        sb.from("product_types").select("*").order("sort_order", { ascending: true }),
-        sb.from("products").select("*").order("sort_order", { ascending: true }),
-        sb.from("product_images").select("*").order("sort_order", { ascending: true }),
-        sb.from("hero_banners").select("*").order("sort_order", { ascending: true }),
-      ]);
-
-    const imgsByProduct = new Map<string, ProductImage[]>();
-    for (const img of (imgsRes.data ?? []) as ProductImage[]) {
-      const list = imgsByProduct.get(img.product_id) ?? [];
-      list.push(img);
-      imgsByProduct.set(img.product_id, list);
+    try {
+      return includeInactive
+        ? await buildSupabaseMeta(true)
+        : await getCachedPublicMeta();
+    } catch (err) {
+      console.error("Metadata load error:", err);
+      return {
+        ...createEmptyDb(),
+        products: [],
+        categoryCounts: {},
+        totalActiveCount: 0,
+        unclassifiedCount: 0,
+        mode: "supabase",
+      };
     }
-
-    const categories = ((catsRes.data ?? []) as Category[]).filter(
-      (c) => includeInactive || c.is_active
-    );
-    const subcategories = ((subsRes.data ?? []) as Subcategory[]).filter(
-      (s) => includeInactive || s.is_active
-    );
-    const product_types = ((typesRes.data ?? []) as ProductType[]).filter(
-      (t) => includeInactive || t.is_active
-    );
-    const products = ((prodsRes.data ?? []) as Omit<Product, "images">[])
-      .filter((p) => includeInactive || p.is_active)
-      .map((p) => ({
-        ...p,
-        images: imgsByProduct.get(p.id) ?? [],
-      }));
-    const hero_banners = ((bannersRes.data ?? []) as HeroBanner[]).filter(
-      (b) => includeInactive || b.is_active
-    );
-
-    return {
-      categories,
-      subcategories,
-      product_types,
-      products,
-      hero_banners,
-      mode: "supabase",
-    };
   }
 
   const db = await readLocalDb();
+  const categoryCounts: Record<string, number> = {};
+  let totalActiveCount = 0;
+  let unclassifiedCount = 0;
+
+  for (const p of db.products) {
+    if (p.is_active && !p.is_unclassified) {
+      totalActiveCount++;
+      if (p.category_id) {
+        categoryCounts[p.category_id] = (categoryCounts[p.category_id] ?? 0) + 1;
+      }
+    }
+    if (p.is_unclassified || !p.category_id) {
+      unclassifiedCount++;
+    }
+  }
+
   return {
     categories: db.categories
       .filter((c) => includeInactive || c.is_active)
@@ -168,13 +336,523 @@ export async function getCatalogueSnapshot(options?: {
     product_types: db.product_types
       .filter((t) => includeInactive || t.is_active)
       .sort((a, b) => a.sort_order - b.sort_order),
-    products: db.products
-      .filter((p) => includeInactive || p.is_active)
-      .sort((a, b) => a.sort_order - b.sort_order),
+    products: [],
     hero_banners: db.hero_banners
       .filter((b) => includeInactive || b.is_active)
-      .sort((a, b) => a.sort_order - b.sort_order),
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map(normalizeBanner),
+    categoryCounts,
+    totalActiveCount,
+    unclassifiedCount,
     mode: "local",
+  };
+}
+
+export async function getCatalogueSnapshot(options?: {
+  includeInactive?: boolean;
+}): Promise<CatalogueSnapshot> {
+  const meta = await getCatalogueMeta(options);
+  const page = await queryProductsPage({
+    includeInactive: options?.includeInactive,
+    limit: 500,
+    offset: 0,
+  });
+  return {
+    ...meta,
+    products: page.products,
+  };
+}
+
+async function buildSupabaseHomeShowcase(): Promise<HomeShowcaseData> {
+  const sb = getSupabaseAdminClient()!;
+
+  const [featuredRes, latestRes, poolRes, catsRes, ladiesRes, gentsRes] =
+    await Promise.all([
+      sb
+        .from("products")
+        .select("*")
+        .eq("is_active", true)
+        .eq("is_unclassified", false)
+        .eq("is_featured", true)
+        .order("sort_order", { ascending: true })
+        .limit(8),
+      sb
+        .from("products")
+        .select("*")
+        .eq("is_active", true)
+        .eq("is_unclassified", false)
+        .order("created_at", { ascending: false })
+        .limit(8),
+      sb
+        .from("products")
+        .select("*")
+        .eq("is_active", true)
+        .eq("is_unclassified", false)
+        .order("sort_order", { ascending: true })
+        .limit(24),
+      sb
+        .from("categories")
+        .select("id, cover_image")
+        .eq("is_active", true),
+      sb
+        .from("products")
+        .select("id")
+        .eq("is_active", true)
+        .eq("is_unclassified", false)
+        .in("gender", ["Ladies", "Both"])
+        .limit(1),
+      sb
+        .from("products")
+        .select("id")
+        .eq("is_active", true)
+        .eq("is_unclassified", false)
+        .in("gender", ["Gents", "Both"])
+        .limit(1),
+    ]);
+
+  if (featuredRes.error) {
+    throw new Error(`Supabase showcase error: ${featuredRes.error.message}`);
+  }
+
+  const featuredRaw = (featuredRes.data ?? []) as Omit<Product, "images">[];
+  const latestRaw = (latestRes.data ?? []) as Omit<Product, "images">[];
+  const poolRaw = (poolRes.data ?? []) as Omit<Product, "images">[];
+
+  // Collect at least one cover product per active category without an explicit cover_image
+  const catIds = ((catsRes.data ?? []) as Array<{ id: string; cover_image: string }>)
+    .filter((c) => !c.cover_image)
+    .map((c) => c.id);
+
+  const extraCoverProducts: Array<Omit<Product, "images">> = [];
+  const poolCatSet = new Set(poolRaw.map((p) => p.category_id).filter(Boolean));
+  const missingCoverCats = catIds.filter((cid) => !poolCatSet.has(cid));
+  if (missingCoverCats.length > 0) {
+    const coverProdsRes = await Promise.all(
+      missingCoverCats.map((cid) =>
+        sb
+          .from("products")
+          .select("*")
+          .eq("is_active", true)
+          .eq("is_unclassified", false)
+          .eq("category_id", cid)
+          .order("sort_order", { ascending: true })
+          .limit(1)
+      )
+    );
+    for (const r of coverProdsRes) {
+      if (r.data?.[0]) extraCoverProducts.push(r.data[0] as Omit<Product, "images">);
+    }
+  }
+
+  const allNeededIds = Array.from(
+    new Set([
+      ...featuredRaw.map((p) => p.id),
+      ...latestRaw.map((p) => p.id),
+      ...poolRaw.map((p) => p.id),
+      ...extraCoverProducts.map((p) => p.id),
+      ...(ladiesRes.data ?? []).map((p: { id: string }) => p.id),
+      ...(gentsRes.data ?? []).map((p: { id: string }) => p.id),
+    ])
+  );
+
+  const imgsByProduct = await fetchImagesForProducts(sb, allNeededIds, true);
+  const attach = (rows: Array<Omit<Product, "images">>): Product[] =>
+    rows
+      .map((r) => ({ ...r, images: imgsByProduct.get(r.id) ?? [] }))
+      .filter((p) => p.images.length > 0);
+
+  const featuredList = attach(featuredRaw);
+  const poolList = attach(poolRaw);
+  const featuredIds = new Set(featuredList.map((p) => p.id));
+  const featuredProducts =
+    featuredList.length >= 4
+      ? featuredList.slice(0, 8)
+      : [
+          ...featuredList,
+          ...poolList.filter((p) => !featuredIds.has(p.id)),
+        ].slice(0, 8);
+
+  const latestArrivals = attach(latestRaw).slice(0, 8);
+
+  const categoryCovers: Record<string, string> = {};
+  for (const c of (catsRes.data ?? []) as Array<{ id: string; cover_image: string }>) {
+    if (c.cover_image) categoryCovers[c.id] = c.cover_image;
+  }
+  for (const p of [...poolList, ...attach(extraCoverProducts)]) {
+    if (p.category_id && !categoryCovers[p.category_id] && p.images[0]) {
+      categoryCovers[p.category_id] =
+        p.images[0].thumbnail_url || p.images[0].image_url;
+    }
+  }
+
+  const ladiesId = (ladiesRes.data?.[0] as { id: string } | undefined)?.id;
+  const gentsId = (gentsRes.data?.[0] as { id: string } | undefined)?.id;
+  const ladiesPreviewImg = ladiesId
+    ? imgsByProduct.get(ladiesId)?.[0]?.image_url || ""
+    : "";
+  const gentsPreviewImg = gentsId
+    ? imgsByProduct.get(gentsId)?.[0]?.image_url || ""
+    : "";
+
+  return {
+    featuredProducts,
+    latestArrivals,
+    popularPool: poolList,
+    categoryCovers,
+    ladiesPreviewImg,
+    gentsPreviewImg,
+  };
+}
+
+const getCachedHomeShowcase = unstable_cache(
+  buildSupabaseHomeShowcase,
+  ["home-showcase-data"],
+  { revalidate: 120, tags: ["catalogue"] }
+);
+
+export async function getHomeShowcaseData(): Promise<HomeShowcaseData> {
+  if (isSupabaseAdminConfigured()) {
+    try {
+      return await getCachedHomeShowcase();
+    } catch (err) {
+      console.error("Home showcase load error:", err);
+      return {
+        featuredProducts: [],
+        latestArrivals: [],
+        popularPool: [],
+        categoryCovers: {},
+        ladiesPreviewImg: "",
+        gentsPreviewImg: "",
+      };
+    }
+  }
+
+  const db = await readLocalDb();
+  const active = db.products
+    .filter((p) => p.is_active && !p.is_unclassified && p.images.length > 0)
+    .map(normalizeProduct);
+
+  const marked = active.filter((p) => p.is_featured);
+  const featuredProducts =
+    marked.length >= 4
+      ? marked.slice(0, 8)
+      : [...marked, ...active.filter((p) => !p.is_featured)].slice(0, 8);
+
+  const latestArrivals = [...active]
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .slice(0, 8);
+
+  const categoryCovers: Record<string, string> = {};
+  for (const c of db.categories) {
+    if (c.cover_image) categoryCovers[c.id] = c.cover_image;
+  }
+  for (const p of active) {
+    if (p.category_id && !categoryCovers[p.category_id] && p.images[0]) {
+      categoryCovers[p.category_id] =
+        p.images[0].thumbnail_url || p.images[0].image_url;
+    }
+  }
+
+  return {
+    featuredProducts,
+    latestArrivals,
+    popularPool: active.slice(0, 24),
+    categoryCovers,
+    ladiesPreviewImg:
+      active.find((p) => p.gender === "Ladies" || p.gender === "Both")?.images[0]
+        ?.image_url || "",
+    gentsPreviewImg:
+      active.find((p) => p.gender === "Gents" || p.gender === "Both")?.images[0]
+        ?.image_url || "",
+  };
+}
+
+export interface ProductQueryOptions {
+  offset?: number;
+  limit?: number;
+  categorySlug?: string;
+  categoryId?: string;
+  subcategorySlug?: string;
+  subcategoryId?: string;
+  productTypeId?: string;
+  gender?: string;
+  featuredOnly?: boolean;
+  q?: string;
+  adminFilter?: "all" | "unclassified" | "hidden" | "featured";
+  includeInactive?: boolean;
+  ids?: string[];
+}
+
+export async function queryProductsPage(
+  options: ProductQueryOptions = {}
+): Promise<ProductPageResult> {
+  const offset = Math.max(0, Number(options.offset || 0));
+  const limit = Math.min(100, Math.max(1, Number(options.limit || 20)));
+  const includeInactive = options.includeInactive ?? false;
+  const q = options.q?.trim() || "";
+  const ids = options.ids?.filter(Boolean);
+
+  const meta = await getCatalogueMeta({ includeInactive });
+
+  let categoryId = options.categoryId || "";
+  if (!categoryId && options.categorySlug) {
+    categoryId =
+      meta.categories.find((c) => c.slug === options.categorySlug)?.id || "";
+    if (!categoryId) {
+      return { products: [], totalCount: 0, hasMore: false, offset, limit };
+    }
+  }
+
+  let subcategoryId = options.subcategoryId || "";
+  if (!subcategoryId && options.subcategorySlug) {
+    const matchedSub = meta.subcategories.find(
+      (s) =>
+        s.slug === options.subcategorySlug &&
+        (!categoryId || s.category_id === categoryId)
+    );
+    if (!matchedSub) {
+      return { products: [], totalCount: 0, hasMore: false, offset, limit };
+    }
+    subcategoryId = matchedSub.id;
+  }
+
+  if (isSupabaseAdminConfigured()) {
+    const sb = getSupabaseAdminClient()!;
+
+    // Batch ID fetch for Wishlist & Recently Viewed
+    if (ids && ids.length > 0) {
+      let query = sb
+        .from("products")
+        .select("*")
+        .in("id", ids.slice(0, 40));
+      if (!includeInactive) {
+        query = query.eq("is_active", true);
+      }
+      const { data, error } = await query;
+      if (error || !data) {
+        return { products: [], totalCount: 0, hasMore: false, offset: 0, limit };
+      }
+      const rows = data as Array<Omit<Product, "images">>;
+      const imgMap = await fetchImagesForProducts(
+        sb,
+        rows.map((r) => r.id),
+        true
+      );
+      const byId = new Map(
+        rows.map((r) => [r.id, { ...r, images: imgMap.get(r.id) ?? [] }])
+      );
+      const ordered = ids
+        .map((id) => byId.get(id))
+        .filter((p): p is Product => Boolean(p));
+      return {
+        products: ordered,
+        totalCount: ordered.length,
+        hasMore: false,
+        offset: 0,
+        limit: ordered.length || limit,
+      };
+    }
+
+    // Smart Search Path (scores lightweight text metadata only -> fetches images ONLY for sliced page)
+    if (q) {
+      let searchQuery = sb
+        .from("products")
+        .select(
+          "id, name, category_id, subcategory_id, product_type_id, gender, description, design_code, weight_grams, metal_color, purity, sort_order, is_featured, is_active, is_unclassified, created_at, updated_at"
+        )
+        .order("sort_order", { ascending: true });
+
+      if (!includeInactive) searchQuery = searchQuery.eq("is_active", true);
+      if (categoryId) searchQuery = searchQuery.eq("category_id", categoryId);
+      if (subcategoryId)
+        searchQuery = searchQuery.eq("subcategory_id", subcategoryId);
+      if (options.productTypeId)
+        searchQuery = searchQuery.eq("product_type_id", options.productTypeId);
+      if (options.featuredOnly) searchQuery = searchQuery.eq("is_featured", true);
+      if (options.gender && options.gender !== "All") {
+        if (options.gender === "Ladies") {
+          searchQuery = searchQuery.in("gender", ["Ladies", "Both"]);
+        } else if (options.gender === "Gents") {
+          searchQuery = searchQuery.in("gender", ["Gents", "Both"]);
+        } else {
+          searchQuery = searchQuery.eq("gender", options.gender);
+        }
+      }
+
+      const { data: textRows, error } = await searchQuery;
+      if (error || !textRows) {
+        return { products: [], totalCount: 0, hasMore: false, offset, limit };
+      }
+
+      const lookup = {
+        categories: meta.categories,
+        subcategories: meta.subcategories,
+        productTypes: meta.product_types,
+      };
+
+      const scored: Array<{ row: Product; score: number }> = [];
+      for (const r of textRows as Array<Omit<Product, "images">>) {
+        if (options.adminFilter === "unclassified" && !r.is_unclassified && r.category_id)
+          continue;
+        if (options.adminFilter === "hidden" && r.is_active) continue;
+        if (options.adminFilter === "featured" && !r.is_featured) continue;
+
+        const candidate = { ...r, images: [] } as Product;
+        const score = scoreProductMatch(candidate, q, lookup);
+        if (score > 0) {
+          scored.push({ row: candidate, score });
+        }
+      }
+
+      scored.sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        return a.row.sort_order - b.row.sort_order;
+      });
+
+      const totalCount = scored.length;
+      const sliced = scored.slice(offset, offset + limit).map((s) => s.row);
+      const imgMap = await fetchImagesForProducts(
+        sb,
+        sliced.map((p) => p.id),
+        true
+      );
+      const products = sliced.map((p) => ({
+        ...p,
+        images: imgMap.get(p.id) ?? [],
+      }));
+
+      return {
+        products,
+        totalCount,
+        hasMore: offset + products.length < totalCount,
+        offset,
+        limit,
+      };
+    }
+
+    // Standard SQL Indexed Range Pagination Path
+    let query = sb.from("products").select("*", { count: "exact" });
+
+    if (!includeInactive) {
+      query = query.eq("is_active", true).eq("is_unclassified", false);
+    }
+    if (options.adminFilter === "unclassified") {
+      query = query.or("is_unclassified.eq.true,category_id.is.null");
+    } else if (options.adminFilter === "hidden") {
+      query = query.eq("is_active", false);
+    } else if (options.adminFilter === "featured") {
+      query = query.eq("is_featured", true);
+    }
+
+    if (categoryId) query = query.eq("category_id", categoryId);
+    if (subcategoryId) query = query.eq("subcategory_id", subcategoryId);
+    if (options.productTypeId)
+      query = query.eq("product_type_id", options.productTypeId);
+    if (options.featuredOnly) query = query.eq("is_featured", true);
+
+    if (options.gender && options.gender !== "All") {
+      if (options.gender === "Ladies") {
+        query = query.in("gender", ["Ladies", "Both"]);
+      } else if (options.gender === "Gents") {
+        query = query.in("gender", ["Gents", "Both"]);
+      } else {
+        query = query.eq("gender", options.gender);
+      }
+    }
+
+    const { data, count, error } = await query
+      .order("sort_order", { ascending: true })
+      .range(offset, offset + limit - 1);
+
+    if (error || !data) {
+      return { products: [], totalCount: 0, hasMore: false, offset, limit };
+    }
+
+    const rows = data as Array<Omit<Product, "images">>;
+    const imgMap = await fetchImagesForProducts(
+      sb,
+      rows.map((r) => r.id),
+      true
+    );
+    const products = rows.map((r) => ({
+      ...r,
+      images: imgMap.get(r.id) ?? [],
+    }));
+    const totalCount = count ?? products.length;
+
+    return {
+      products,
+      totalCount,
+      hasMore: offset + products.length < totalCount,
+      offset,
+      limit,
+    };
+  }
+
+  // Local fallback path
+  const db = await readLocalDb();
+  const lookup = {
+    categories: meta.categories,
+    subcategories: meta.subcategories,
+    productTypes: meta.product_types,
+  };
+
+  if (ids && ids.length > 0) {
+    const map = new Map(db.products.map((p) => [p.id, normalizeProduct(p)]));
+    const list = ids
+      .map((id) => map.get(id))
+      .filter((p): p is Product => Boolean(p && (includeInactive || p.is_active)));
+    return {
+      products: list,
+      totalCount: list.length,
+      hasMore: false,
+      offset: 0,
+      limit: list.length || limit,
+    };
+  }
+
+  const matched: Array<{ product: Product; score: number }> = [];
+  for (const raw of db.products) {
+    const p = normalizeProduct(raw);
+    if (!includeInactive && (!p.is_active || (p.is_unclassified && !q))) continue;
+    if (options.adminFilter === "unclassified" && !p.is_unclassified && p.category_id)
+      continue;
+    if (options.adminFilter === "hidden" && p.is_active) continue;
+    if (options.adminFilter === "featured" && !p.is_featured) continue;
+    if (categoryId && p.category_id !== categoryId) continue;
+    if (subcategoryId && p.subcategory_id !== subcategoryId) continue;
+    if (options.productTypeId && p.product_type_id !== options.productTypeId)
+      continue;
+    if (options.featuredOnly && !p.is_featured) continue;
+    if (options.gender && options.gender !== "All") {
+      if (options.gender === "Ladies" && p.gender !== "Ladies" && p.gender !== "Both")
+        continue;
+      if (options.gender === "Gents" && p.gender !== "Gents" && p.gender !== "Both")
+        continue;
+      if (
+        options.gender !== "Ladies" &&
+        options.gender !== "Gents" &&
+        p.gender !== options.gender
+      )
+        continue;
+    }
+
+    const score = q ? scoreProductMatch(p, q, lookup) : 1;
+    if (score > 0) matched.push({ product: p, score });
+  }
+
+  matched.sort((a, b) => {
+    if (q && b.score !== a.score) return b.score - a.score;
+    return a.product.sort_order - b.product.sort_order;
+  });
+
+  const sliced = matched.slice(offset, offset + limit).map((m) => m.product);
+  return {
+    products: sliced,
+    totalCount: matched.length,
+    hasMore: offset + sliced.length < matched.length,
+    offset,
+    limit,
   };
 }
 
@@ -182,8 +860,63 @@ export async function getProductById(
   id: string,
   includeInactive = false
 ): Promise<Product | null> {
-  const snap = await getCatalogueSnapshot({ includeInactive });
-  return snap.products.find((p) => p.id === id) ?? null;
+  if (isSupabaseAdminConfigured()) {
+    const sb = getSupabaseAdminClient()!;
+    let query = sb.from("products").select("*").eq("id", id);
+    if (!includeInactive) {
+      query = query.eq("is_active", true);
+    }
+    const { data, error } = await query.maybeSingle();
+    if (error || !data) return null;
+    const imgMap = await fetchImagesForProducts(sb, [id], false);
+    return {
+      ...(data as Omit<Product, "images">),
+      images: imgMap.get(id) ?? [],
+    };
+  }
+
+  const db = await readLocalDb();
+  const found = db.products.find(
+    (p) => p.id === id && (includeInactive || p.is_active)
+  );
+  return found ? normalizeProduct(found) : null;
+}
+
+export async function getProductDetailBundle(
+  id: string,
+  includeInactive = false
+): Promise<{ product: Product; relatedProducts: Product[] } | null> {
+  const product = await getProductById(id, includeInactive);
+  if (!product) return null;
+
+  const sameCategoryPage = product.category_id
+    ? await queryProductsPage({
+        categoryId: product.category_id,
+        limit: 16,
+        offset: 0,
+        includeInactive: false,
+      })
+    : await queryProductsPage({ limit: 12, offset: 0, includeInactive: false });
+
+  const candidates = sameCategoryPage.products.filter((p) => p.id !== product.id);
+  candidates.sort((a, b) => {
+    const scoreOf = (p: Product) => {
+      let s = 0;
+      if (p.category_id === product.category_id) s += 100;
+      if (product.product_type_id && p.product_type_id === product.product_type_id)
+        s += 60;
+      if (product.subcategory_id && p.subcategory_id === product.subcategory_id)
+        s += 40;
+      if (p.gender === product.gender) s += 10;
+      return s;
+    };
+    return scoreOf(b) - scoreOf(a);
+  });
+
+  return {
+    product,
+    relatedProducts: candidates.slice(0, 4),
+  };
 }
 
 export interface UploadedImagePayload {
@@ -224,17 +957,26 @@ export async function createProduct(
   }
 
   const now = nowIso();
-  const snap = await getCatalogueSnapshot({ includeInactive: true });
-  const category = input.category_id
-    ? snap.categories.find((c) => c.id === input.category_id) ?? null
-    : null;
-  const resolvedGender = resolveGenderForCategory(category, input.gender);
-  const isUnclassified = input.is_unclassified ?? !category;
-  const nextOrder =
-    snap.products.reduce((max, p) => Math.max(max, p.sort_order), 0) + 1;
 
   if (isSupabaseAdminConfigured()) {
     const sb = getSupabaseAdminClient()!;
+    const [catRes, maxRes] = await Promise.all([
+      input.category_id
+        ? sb.from("categories").select("*").eq("id", input.category_id).maybeSingle()
+        : Promise.resolve({ data: null }),
+      sb
+        .from("products")
+        .select("sort_order")
+        .order("sort_order", { ascending: false })
+        .limit(1),
+    ]);
+
+    const category = (catRes.data as Category | null) ?? null;
+    const resolvedGender = resolveGenderForCategory(category, input.gender);
+    const isUnclassified = input.is_unclassified ?? !category;
+    const nextOrder =
+      ((maxRes.data?.[0]?.sort_order as number | undefined) || 0) + 1;
+
     const { data: prodRow, error: prodErr } = await sb
       .from("products")
       .insert({
@@ -246,7 +988,7 @@ export async function createProduct(
         description: input.description?.trim() ?? "",
         design_code:
           input.design_code?.trim() ||
-          `SW-${String(nextOrder).padStart(3, "0")}`,
+          `SC-${String(nextOrder).padStart(3, "0")}`,
         weight_grams: input.weight_grams?.trim() ?? "",
         metal_color: input.metal_color?.trim() ?? "",
         purity: input.purity?.trim() ?? "",
@@ -286,20 +1028,26 @@ export async function createProduct(
       throw new Error(imgErr.message);
     }
 
-    return {
+    invalidateCatalogueCache();
+    return normalizeProduct({
       ...(prodRow as Omit<Product, "images">),
       images: (insertedImgs ?? []) as ProductImage[],
-    };
+    });
   }
 
   return withWriteLock(async () => {
     const db = await readLocalDb();
-    const pid = crypto.randomUUID();
+    const category = input.category_id
+      ? db.categories.find((c) => c.id === input.category_id) ?? null
+      : null;
+    const resolvedGender = resolveGenderForCategory(category, input.gender);
+    const isUnclassified = input.is_unclassified ?? !category;
+    const pid = randomUuid();
     const order =
       db.products.reduce((max, p) => Math.max(max, p.sort_order), 0) + 1;
 
     const images: ProductImage[] = input.images.map((img, idx) => ({
-      id: crypto.randomUUID(),
+      id: randomUuid(),
       product_id: pid,
       image_url: img.image_url,
       storage_path: img.storage_path,
@@ -324,7 +1072,7 @@ export async function createProduct(
       gender: resolvedGender,
       description: input.description?.trim() ?? "",
       design_code:
-        input.design_code?.trim() || `SW-${String(order).padStart(3, "0")}`,
+        input.design_code?.trim() || `SC-${String(order).padStart(3, "0")}`,
       weight_grams: input.weight_grams?.trim() ?? "",
       metal_color: input.metal_color?.trim() ?? "",
       purity: input.purity?.trim() ?? "",
@@ -338,18 +1086,17 @@ export async function createProduct(
     };
 
     db.products.push(product);
-
-    // Update category cover_image automatically if empty
     if (category) {
       const catTarget = db.categories.find((c) => c.id === category.id);
       if (catTarget && !catTarget.cover_image && images[0]) {
-        catTarget.cover_image = images[0].image_url;
+        catTarget.cover_image = images[0].thumbnail_url || images[0].image_url;
         catTarget.updated_at = now;
       }
     }
 
     await writeLocalDb(db);
-    return product;
+    invalidateCatalogueCache();
+    return normalizeProduct(product);
   });
 }
 
@@ -374,26 +1121,30 @@ export async function updateProduct(
   id: string,
   patch: UpdateProductInput
 ): Promise<Product | null> {
-  const snap = await getCatalogueSnapshot({ includeInactive: true });
-  const existing = snap.products.find((p) => p.id === id);
-  if (!existing) return null;
-
-  const targetCategoryId =
-    patch.category_id !== undefined ? patch.category_id : existing.category_id;
-  const category = targetCategoryId
-    ? snap.categories.find((c) => c.id === targetCategoryId) ?? null
-    : null;
-  const resolvedGender = resolveGenderForCategory(
-    category,
-    patch.gender ?? existing.gender
-  );
-  const isUnclassified =
-    patch.is_unclassified !== undefined
-      ? patch.is_unclassified
-      : !category;
-
   if (isSupabaseAdminConfigured()) {
     const sb = getSupabaseAdminClient()!;
+    const existing = await getProductById(id, true);
+    if (!existing) return null;
+
+    const targetCategoryId =
+      patch.category_id !== undefined ? patch.category_id : existing.category_id;
+    const category = targetCategoryId
+      ? ((
+          await sb
+            .from("categories")
+            .select("*")
+            .eq("id", targetCategoryId)
+            .maybeSingle()
+        ).data as Category | null)
+      : null;
+
+    const resolvedGender = resolveGenderForCategory(
+      category,
+      patch.gender ?? existing.gender
+    );
+    const isUnclassified =
+      patch.is_unclassified !== undefined ? patch.is_unclassified : !category;
+
     const { data: updated, error } = await sb
       .from("products")
       .update({
@@ -468,10 +1219,11 @@ export async function updateProduct(
       images = (inserted ?? []) as ProductImage[];
     }
 
-    return {
+    invalidateCatalogueCache();
+    return normalizeProduct({
       ...(updated as Omit<Product, "images">),
       images,
-    };
+    });
   }
 
   return withWriteLock(async () => {
@@ -480,11 +1232,22 @@ export async function updateProduct(
     if (idx === -1) return null;
 
     const current = db.products[idx];
+    const targetCategoryId =
+      patch.category_id !== undefined ? patch.category_id : current.category_id;
+    const category = targetCategoryId
+      ? db.categories.find((c) => c.id === targetCategoryId) ?? null
+      : null;
+    const resolvedGender = resolveGenderForCategory(
+      category,
+      patch.gender ?? current.gender
+    );
+    const isUnclassified =
+      patch.is_unclassified !== undefined ? patch.is_unclassified : !category;
     const now = nowIso();
     const updatedImages: ProductImage[] =
       patch.images && patch.images.length > 0
         ? patch.images.map((img, i) => ({
-            id: crypto.randomUUID(),
+            id: randomUuid(),
             product_id: id,
             image_url: img.image_url,
             storage_path: img.storage_path,
@@ -549,15 +1312,33 @@ export async function updateProduct(
 
     db.products[idx] = next;
     await writeLocalDb(db);
-    return next;
+    invalidateCatalogueCache();
+    return normalizeProduct(next);
   });
 }
 
 export async function deleteProduct(id: string): Promise<boolean> {
   if (isSupabaseAdminConfigured()) {
     const sb = getSupabaseAdminClient()!;
+    const { data: imgs } = await sb
+      .from("product_images")
+      .select("storage_path, thumbnail_url")
+      .eq("product_id", id);
+
     const { error } = await sb.from("products").delete().eq("id", id);
     if (error) throw new Error(error.message);
+
+    const r2Paths: string[] = [];
+    for (const img of (imgs ?? []) as Array<{
+      storage_path?: string;
+      thumbnail_url?: string;
+    }>) {
+      if (img.storage_path) r2Paths.push(img.storage_path);
+      const tPath = deriveThumbStoragePath(img.thumbnail_url);
+      if (tPath) r2Paths.push(tPath);
+    }
+    await deleteR2Objects(r2Paths);
+    invalidateCatalogueCache();
     return true;
   }
 
@@ -569,11 +1350,10 @@ export async function deleteProduct(id: string): Promise<boolean> {
     await writeLocalDb(db);
 
     for (const img of target.images) {
-      if (img.image_url.startsWith("/uploads/")) {
-        const filePath = path.join(process.cwd(), "public", img.image_url);
-        await fs.unlink(filePath).catch(() => {});
-      }
+      await deleteLocalFileIfPresent(img.image_url);
+      if (img.thumbnail_url) await deleteLocalFileIfPresent(img.thumbnail_url);
     }
+    invalidateCatalogueCache();
     return true;
   });
 }
@@ -581,11 +1361,19 @@ export async function deleteProduct(id: string): Promise<boolean> {
 export async function reorderProducts(orderedIds: string[]): Promise<void> {
   if (isSupabaseAdminConfigured()) {
     const sb = getSupabaseAdminClient()!;
-    await Promise.all(
-      orderedIds.map((pid, idx) =>
-        sb.from("products").update({ sort_order: idx + 1 }).eq("id", pid)
-      )
-    );
+    const chunkSize = 20;
+    for (let i = 0; i < orderedIds.length; i += chunkSize) {
+      const chunk = orderedIds.slice(i, i + chunkSize);
+      await Promise.all(
+        chunk.map((pid, idx) =>
+          sb
+            .from("products")
+            .update({ sort_order: i + idx + 1 })
+            .eq("id", pid)
+        )
+      );
+    }
+    invalidateCatalogueCache();
     return;
   }
 
@@ -600,6 +1388,7 @@ export async function reorderProducts(orderedIds: string[]): Promise<void> {
     }
     db.products.sort((a, b) => a.sort_order - b.sort_order);
     await writeLocalDb(db);
+    invalidateCatalogueCache();
   });
 }
 
@@ -646,6 +1435,7 @@ export async function createCategory(input: {
       .single();
     if (error || !data)
       throw new Error(error?.message || "Failed to add category.");
+    invalidateCatalogueCache();
     return data as Category;
   }
 
@@ -657,7 +1447,7 @@ export async function createCategory(input: {
     const nextOrder =
       db.categories.reduce((m, c) => Math.max(m, c.sort_order), 0) + 1;
     const cat: Category = {
-      id: crypto.randomUUID(),
+      id: randomUuid(),
       slug,
       name,
       allowed_genders,
@@ -671,6 +1461,7 @@ export async function createCategory(input: {
     };
     db.categories.push(cat);
     await writeLocalDb(db);
+    invalidateCatalogueCache();
     return cat;
   });
 }
@@ -705,6 +1496,7 @@ export async function updateCategoryName(
     if (error || !data) {
       throw new Error(error?.message || "Failed to rename category.");
     }
+    invalidateCatalogueCache();
     return data as Category;
   }
 
@@ -719,6 +1511,7 @@ export async function updateCategoryName(
     target.slug = slug;
     target.updated_at = now;
     await writeLocalDb(db);
+    invalidateCatalogueCache();
     return target;
   });
 }
@@ -728,6 +1521,7 @@ export async function deleteCategory(id: string): Promise<boolean> {
     const sb = getSupabaseAdminClient()!;
     const { error } = await sb.from("categories").delete().eq("id", id);
     if (error) throw new Error(error.message);
+    invalidateCatalogueCache();
     return true;
   }
 
@@ -746,6 +1540,7 @@ export async function deleteCategory(id: string): Promise<boolean> {
       }
     }
     await writeLocalDb(db);
+    invalidateCatalogueCache();
     return db.categories.length < before;
   });
 }
@@ -780,7 +1575,9 @@ export async function createSubcategory(input: {
       })
       .select()
       .single();
-    if (error || !data) throw new Error(error?.message || "Failed to add subcategory.");
+    if (error || !data)
+      throw new Error(error?.message || "Failed to add subcategory.");
+    invalidateCatalogueCache();
     return data as Subcategory;
   }
 
@@ -789,7 +1586,7 @@ export async function createSubcategory(input: {
     const nextOrder =
       db.subcategories.reduce((m, s) => Math.max(m, s.sort_order), 0) + 1;
     const sub: Subcategory = {
-      id: crypto.randomUUID(),
+      id: randomUuid(),
       category_id: input.category_id,
       slug,
       name,
@@ -801,6 +1598,7 @@ export async function createSubcategory(input: {
     };
     db.subcategories.push(sub);
     await writeLocalDb(db);
+    invalidateCatalogueCache();
     return sub;
   });
 }
@@ -844,6 +1642,7 @@ export async function updateSubcategoryName(
     if (error || !data) {
       throw new Error(error?.message || "Failed to rename subcategory.");
     }
+    invalidateCatalogueCache();
     return data as Subcategory;
   }
 
@@ -854,9 +1653,7 @@ export async function updateSubcategoryName(
     if (
       db.subcategories.some(
         (s) =>
-          s.id !== id &&
-          s.category_id === target.category_id &&
-          s.slug === slug
+          s.id !== id && s.category_id === target.category_id && s.slug === slug
       )
     ) {
       throw new Error(`Subcategory "${name}" already exists in this category.`);
@@ -865,6 +1662,7 @@ export async function updateSubcategoryName(
     target.slug = slug;
     target.updated_at = now;
     await writeLocalDb(db);
+    invalidateCatalogueCache();
     return target;
   });
 }
@@ -874,6 +1672,7 @@ export async function deleteSubcategory(id: string): Promise<boolean> {
     const sb = getSupabaseAdminClient()!;
     const { error } = await sb.from("subcategories").delete().eq("id", id);
     if (error) throw new Error(error.message);
+    invalidateCatalogueCache();
     return true;
   }
 
@@ -885,6 +1684,7 @@ export async function deleteSubcategory(id: string): Promise<boolean> {
       if (p.subcategory_id === id) p.subcategory_id = null;
     }
     await writeLocalDb(db);
+    invalidateCatalogueCache();
     return db.subcategories.length < before;
   });
 }
@@ -919,7 +1719,9 @@ export async function createProductType(input: {
       })
       .select()
       .single();
-    if (error || !data) throw new Error(error?.message || "Failed to add product type.");
+    if (error || !data)
+      throw new Error(error?.message || "Failed to add product type.");
+    invalidateCatalogueCache();
     return data as ProductType;
   }
 
@@ -928,7 +1730,7 @@ export async function createProductType(input: {
     const nextOrder =
       db.product_types.reduce((m, t) => Math.max(m, t.sort_order), 0) + 1;
     const pt: ProductType = {
-      id: crypto.randomUUID(),
+      id: randomUuid(),
       category_id: input.category_id,
       subcategory_id: input.subcategory_id ?? null,
       slug,
@@ -939,6 +1741,7 @@ export async function createProductType(input: {
     };
     db.product_types.push(pt);
     await writeLocalDb(db);
+    invalidateCatalogueCache();
     return pt;
   });
 }
@@ -981,6 +1784,7 @@ export async function updateProductTypeName(
     if (error || !data) {
       throw new Error(error?.message || "Failed to rename style.");
     }
+    invalidateCatalogueCache();
     return data as ProductType;
   }
 
@@ -991,9 +1795,7 @@ export async function updateProductTypeName(
     if (
       db.product_types.some(
         (t) =>
-          t.id !== id &&
-          t.category_id === target.category_id &&
-          t.slug === slug
+          t.id !== id && t.category_id === target.category_id && t.slug === slug
       )
     ) {
       throw new Error(`Style "${name}" already exists in this category.`);
@@ -1001,6 +1803,7 @@ export async function updateProductTypeName(
     target.name = name;
     target.slug = slug;
     await writeLocalDb(db);
+    invalidateCatalogueCache();
     return target;
   });
 }
@@ -1010,6 +1813,7 @@ export async function deleteProductType(id: string): Promise<boolean> {
     const sb = getSupabaseAdminClient()!;
     const { error } = await sb.from("product_types").delete().eq("id", id);
     if (error) throw new Error(error.message);
+    invalidateCatalogueCache();
     return true;
   }
 
@@ -1021,6 +1825,7 @@ export async function deleteProductType(id: string): Promise<boolean> {
       if (p.product_type_id === id) p.product_type_id = null;
     }
     await writeLocalDb(db);
+    invalidateCatalogueCache();
     return db.product_types.length < before;
   });
 }
@@ -1070,8 +1875,10 @@ export async function createHeroBanner(input: {
       })
       .select()
       .single();
-    if (error || !data) throw new Error(error?.message || "Failed to create banner.");
-    return data as HeroBanner;
+    if (error || !data)
+      throw new Error(error?.message || "Failed to create banner.");
+    invalidateCatalogueCache();
+    return normalizeBanner(data as HeroBanner);
   }
 
   return withWriteLock(async () => {
@@ -1079,7 +1886,7 @@ export async function createHeroBanner(input: {
     const nextOrder =
       db.hero_banners.reduce((m, b) => Math.max(m, b.sort_order), 0) + 1;
     const banner: HeroBanner = {
-      id: crypto.randomUUID(),
+      id: randomUuid(),
       title: input.title.trim(),
       subtitle: input.subtitle?.trim() ?? "",
       cta_label: input.cta_label?.trim() || "Explore Collection",
@@ -1098,7 +1905,8 @@ export async function createHeroBanner(input: {
     };
     db.hero_banners.push(banner);
     await writeLocalDb(db);
-    return banner;
+    invalidateCatalogueCache();
+    return normalizeBanner(banner);
   });
 }
 
@@ -1112,19 +1920,30 @@ export async function updateHeroBanner(
       .from("hero_banners")
       .update({
         ...(patch.title !== undefined ? { title: patch.title.trim() } : {}),
-        ...(patch.subtitle !== undefined ? { subtitle: patch.subtitle.trim() } : {}),
-        ...(patch.cta_label !== undefined ? { cta_label: patch.cta_label.trim() } : {}),
-        ...(patch.link_url !== undefined ? { link_url: patch.link_url.trim() } : {}),
-        ...(patch.focal_point !== undefined ? { focal_point: patch.focal_point } : {}),
+        ...(patch.subtitle !== undefined
+          ? { subtitle: patch.subtitle.trim() }
+          : {}),
+        ...(patch.cta_label !== undefined
+          ? { cta_label: patch.cta_label.trim() }
+          : {}),
+        ...(patch.link_url !== undefined
+          ? { link_url: patch.link_url.trim() }
+          : {}),
+        ...(patch.focal_point !== undefined
+          ? { focal_point: patch.focal_point }
+          : {}),
         ...(patch.is_active !== undefined ? { is_active: patch.is_active } : {}),
         ...(patch.image_url !== undefined ? { image_url: patch.image_url } : {}),
-        ...(patch.storage_path !== undefined ? { storage_path: patch.storage_path } : {}),
+        ...(patch.storage_path !== undefined
+          ? { storage_path: patch.storage_path }
+          : {}),
       })
       .eq("id", id)
       .select()
       .single();
     if (error) throw new Error(error.message);
-    return (data as HeroBanner) ?? null;
+    invalidateCatalogueCache();
+    return data ? normalizeBanner(data as HeroBanner) : null;
   }
 
   return withWriteLock(async () => {
@@ -1137,20 +1956,33 @@ export async function updateHeroBanner(
       ...patch,
       title: patch.title !== undefined ? patch.title.trim() : current.title,
       subtitle:
-        patch.subtitle !== undefined ? patch.subtitle.trim() : current.subtitle,
+        patch.subtitle !== undefined
+          ? patch.subtitle.trim()
+          : current.subtitle,
       updated_at: nowIso(),
     };
     db.hero_banners[idx] = updated;
     await writeLocalDb(db);
-    return updated;
+    invalidateCatalogueCache();
+    return normalizeBanner(updated);
   });
 }
 
 export async function deleteHeroBanner(id: string): Promise<boolean> {
   if (isSupabaseAdminConfigured()) {
     const sb = getSupabaseAdminClient()!;
+    const { data: banner } = await sb
+      .from("hero_banners")
+      .select("storage_path")
+      .eq("id", id)
+      .maybeSingle();
+
     const { error } = await sb.from("hero_banners").delete().eq("id", id);
     if (error) throw new Error(error.message);
+    if (banner?.storage_path) {
+      await deleteR2Objects([banner.storage_path as string]);
+    }
+    invalidateCatalogueCache();
     return true;
   }
 
@@ -1160,10 +1992,8 @@ export async function deleteHeroBanner(id: string): Promise<boolean> {
     if (!target) return false;
     db.hero_banners = db.hero_banners.filter((b) => b.id !== id);
     await writeLocalDb(db);
-    if (target.image_url.startsWith("/uploads/")) {
-      const filePath = path.join(process.cwd(), "public", target.image_url);
-      await fs.unlink(filePath).catch(() => {});
-    }
+    await deleteLocalFileIfPresent(target.image_url);
+    invalidateCatalogueCache();
     return true;
   });
 }
@@ -1176,6 +2006,7 @@ export async function reorderHeroBanners(orderedIds: string[]): Promise<void> {
         sb.from("hero_banners").update({ sort_order: idx + 1 }).eq("id", bid)
       )
     );
+    invalidateCatalogueCache();
     return;
   }
 
@@ -1190,20 +2021,22 @@ export async function reorderHeroBanners(orderedIds: string[]): Promise<void> {
     }
     db.hero_banners.sort((a, b) => a.sort_order - b.sort_order);
     await writeLocalDb(db);
+    invalidateCatalogueCache();
   });
 }
 
 export async function saveUploadedMedia(
-  fileBuffer: Buffer,
+  fileBytes: Uint8Array,
   originalName: string,
   contentType: string,
-  folder: "products" | "banners"
+  folder: "products" | "products/thumbs" | "banners"
 ): Promise<{ image_url: string; storage_path: string }> {
-  const safeBase = path
-    .basename(originalName, path.extname(originalName))
-    .replace(/[^a-zA-Z0-9_-]+/g, "-")
-    .slice(0, 48) || "jewellery";
-  const ext = path.extname(originalName).toLowerCase() || ".webp";
+  const lastDot = originalName.lastIndexOf(".");
+  const rawBase = lastDot > 0 ? originalName.slice(0, lastDot) : originalName;
+  const rawExt = lastDot > 0 ? `.${originalName.slice(lastDot + 1).toLowerCase()}` : "";
+
+  const safeBase =
+    rawBase.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 48) || "jewellery";
   const allowedExts = new Set([
     ".jpg",
     ".jpeg",
@@ -1214,17 +2047,27 @@ export async function saveUploadedMedia(
     ".webm",
     ".mov",
   ]);
-  const isVideo = contentType.startsWith("video/") || [".mp4", ".webm", ".mov"].includes(ext);
-  const finalExt = allowedExts.has(ext) ? ext : isVideo ? ".mp4" : ".webp";
-  const filename = `${Date.now()}-${crypto.randomBytes(4).toString("hex")}-${safeBase}${finalExt}`;
+  const isVideo =
+    contentType.startsWith("video/") || [".mp4", ".webm", ".mov"].includes(rawExt);
+  const finalExt = allowedExts.has(rawExt) ? rawExt : isVideo ? ".mp4" : ".webp";
+  const filename = `${Date.now()}-${randomHex(4)}-${safeBase}${finalExt}`;
   const storagePath = `${folder}/${filename}`;
+
+  if (isR2Configured()) {
+    return putR2Object({
+      storagePath,
+      body: fileBytes,
+      contentType,
+      cacheControl: "public, max-age=31536000, immutable",
+    });
+  }
 
   if (isSupabaseAdminConfigured()) {
     const sb = getSupabaseAdminClient()!;
     const bucket = process.env.SUPABASE_STORAGE_BUCKET || "jewellery-media";
     const { error } = await sb.storage
       .from(bucket)
-      .upload(storagePath, fileBuffer, { contentType, upsert: false });
+      .upload(storagePath, fileBytes, { contentType, upsert: false });
     if (error) throw new Error(error.message);
     const { data } = sb.storage.from(bucket).getPublicUrl(storagePath);
     return {
@@ -1234,15 +2077,17 @@ export async function saveUploadedMedia(
   }
 
   try {
-    const destFolder = path.join(UPLOADS_DIR, folder);
+    const fs = await import("fs/promises");
+    const path = await import("path");
+    const destFolder = path.join(process.cwd(), "public", "uploads", folder);
     await fs.mkdir(destFolder, { recursive: true });
     const destPath = path.join(destFolder, filename);
-    await fs.writeFile(destPath, fileBuffer);
+    await fs.writeFile(destPath, fileBytes);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === "EROFS" || code === "EACCES" || code === "EPERM") {
       throw new Error(
-        "Image uploads on Vercel require Supabase Storage. Add NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel Environment Variables."
+        "Cloudflare R2 credentials are required for media uploads in production."
       );
     }
     throw err;

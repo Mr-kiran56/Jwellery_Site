@@ -1,15 +1,16 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Check,
   ChevronDown,
   ChevronRight,
+  Loader2,
   Search,
   Upload,
 } from "lucide-react";
-import { scoreProductMatch } from "@/lib/search-engine";
+import type { Product, ProductPageResult } from "@/lib/types";
 import { useCatalogue } from "./CatalogueProvider";
 import { CategoryIcon } from "./CategoryIcon";
 import { ProductCard } from "./ProductCard";
@@ -20,7 +21,10 @@ interface CatalogueBrowserProps {
   initialGender?: string;
   initialSearch?: string;
   initialFeaturedOnly?: boolean;
+  initialPage: ProductPageResult;
 }
+
+const PAGE_SIZE = 20;
 
 export function CatalogueBrowser({
   initialCategorySlug = "",
@@ -28,8 +32,9 @@ export function CatalogueBrowser({
   initialGender = "All",
   initialSearch = "",
   initialFeaturedOnly = false,
+  initialPage,
 }: CatalogueBrowserProps) {
-  const { snapshot, isAdmin } = useCatalogue();
+  const { snapshot, isAdmin, catalogueRevision } = useCatalogue();
 
   const [selectedCategorySlug, setSelectedCategorySlug] =
     useState(initialCategorySlug);
@@ -44,11 +49,21 @@ export function CatalogueBrowser({
   const [featuredOnly, setFeaturedOnly] = useState(initialFeaturedOnly);
   const [catMenuOpen, setCatMenuOpen] = useState(false);
 
+  const [products, setProducts] = useState<Product[]>(initialPage.products);
+  const [totalCount, setTotalCount] = useState<number>(initialPage.totalCount);
+  const [hasMore, setHasMore] = useState<boolean>(initialPage.hasMore);
+  const [loadingPage, setLoadingPage] = useState<boolean>(false);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [fetchError, setFetchError] = useState<string>("");
+
+  const catMenuRef = useRef<HTMLDivElement>(null);
+  const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const hydratedRef = useRef(false);
+
   useEffect(() => {
     setSearchQuery(initialSearch);
   }, [initialSearch]);
-
-  const catMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
@@ -71,6 +86,113 @@ export function CatalogueBrowser({
       document.removeEventListener("keydown", onKey);
     };
   }, []);
+
+  const buildQueryParams = useCallback(
+    (offset: number) => {
+      const sp = new URLSearchParams();
+      sp.set("offset", String(offset));
+      sp.set("limit", String(PAGE_SIZE));
+      if (selectedCategorySlug) sp.set("category", selectedCategorySlug);
+      if (selectedSubSlug) sp.set("sub", selectedSubSlug);
+      if (selectedTypeId) sp.set("type", selectedTypeId);
+      if (selectedGender && selectedGender !== "All") {
+        sp.set("gender", selectedGender);
+      }
+      if (featuredOnly) sp.set("featured", "1");
+      if (searchQuery.trim()) sp.set("q", searchQuery.trim());
+      if (isAdmin) sp.set("admin", "1");
+      return sp.toString();
+    },
+    [
+      selectedCategorySlug,
+      selectedSubSlug,
+      selectedTypeId,
+      selectedGender,
+      featuredOnly,
+      searchQuery,
+      isAdmin,
+    ]
+  );
+
+  // Re-fetch first page when filters/search or admin revision change
+  useEffect(() => {
+    if (!hydratedRef.current) {
+      hydratedRef.current = true;
+      return;
+    }
+
+    const timer = window.setTimeout(async () => {
+      abortRef.current?.abort();
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      setLoadingPage(true);
+      setFetchError("");
+
+      try {
+        const res = await fetch(`/api/products?${buildQueryParams(0)}`, {
+          signal: ctrl.signal,
+        });
+        if (!res.ok) throw new Error("Failed to load designs.");
+        const data = (await res.json()) as ProductPageResult;
+        setProducts(data.products);
+        setTotalCount(data.totalCount);
+        setHasMore(data.hasMore);
+      } catch (err) {
+        if ((err as Error).name !== "AbortError") {
+          setFetchError(
+            err instanceof Error ? err.message : "Unable to load designs."
+          );
+        }
+      } finally {
+        if (!ctrl.signal.aborted) {
+          setLoadingPage(false);
+        }
+      }
+    }, searchQuery.trim() ? 220 : 0);
+
+    return () => window.clearTimeout(timer);
+  }, [buildQueryParams, catalogueRevision, searchQuery]);
+
+  const loadNextPage = useCallback(async () => {
+    if (loadingMore || loadingPage || !hasMore) return;
+    setLoadingMore(true);
+    setFetchError("");
+    try {
+      const res = await fetch(`/api/products?${buildQueryParams(products.length)}`);
+      if (!res.ok) throw new Error("Failed to load more designs.");
+      const data = (await res.json()) as ProductPageResult;
+      setProducts((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        const additions = data.products.filter((p) => !seen.has(p.id));
+        return [...prev, ...additions];
+      });
+      setTotalCount(data.totalCount);
+      setHasMore(data.hasMore);
+    } catch (err) {
+      setFetchError(
+        err instanceof Error ? err.message : "Unable to load more designs."
+      );
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [buildQueryParams, hasMore, loadingMore, loadingPage, products.length]);
+
+  // Progressive bottom-scroll IntersectionObserver
+  useEffect(() => {
+    const el = loadMoreSentinelRef.current;
+    if (!el || !hasMore || loadingMore || loadingPage) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          void loadNextPage();
+        }
+      },
+      { rootMargin: "360px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, loadingPage, loadNextPage]);
 
   const selectCategory = (slug: string) => {
     setSelectedCategorySlug(slug);
@@ -112,69 +234,6 @@ export function CatalogueBrowser({
           t.subcategory_id === activeSubcategory.id)
     );
   }, [activeCategory, activeSubcategory, snapshot.product_types]);
-
-  const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim();
-    const lookup = {
-      categories: snapshot.categories,
-      subcategories: snapshot.subcategories,
-      productTypes: snapshot.product_types,
-    };
-
-    const matched: Array<{ product: (typeof snapshot.products)[number]; score: number }> = [];
-
-    for (const p of snapshot.products) {
-      if (!p.is_active && !isAdmin) continue;
-      if (p.is_unclassified && !isAdmin && !q) continue;
-      if (activeCategory && p.category_id !== activeCategory.id) continue;
-      if (activeSubcategory && p.subcategory_id !== activeSubcategory.id)
-        continue;
-      if (selectedTypeId && p.product_type_id !== selectedTypeId) continue;
-      if (featuredOnly && !p.is_featured) continue;
-
-      if (selectedGender !== "All") {
-        if (selectedGender === "Ladies") {
-          if (p.gender !== "Ladies" && p.gender !== "Both") continue;
-        } else if (selectedGender === "Gents") {
-          if (p.gender !== "Gents" && p.gender !== "Both") continue;
-        } else if (p.gender !== selectedGender) {
-          continue;
-        }
-      }
-
-      if (q) {
-        const score = scoreProductMatch(p, q, lookup);
-        if (score <= 0) continue;
-        matched.push({ product: p, score });
-      } else {
-        matched.push({ product: p, score: 1 });
-      }
-    }
-
-    if (q) {
-      matched.sort((a, b) => {
-        if (b.score !== a.score) return b.score - a.score;
-        return a.product.sort_order - b.product.sort_order;
-      });
-      return matched.map((m) => m.product);
-    }
-
-    const sorted = matched.map((m) => m.product);
-    sorted.sort((a, b) => a.sort_order - b.sort_order);
-    return sorted;
-  }, [
-    snapshot.products,
-    snapshot.categories,
-    snapshot.subcategories,
-    snapshot.product_types,
-    isAdmin,
-    activeCategory,
-    activeSubcategory,
-    selectedTypeId,
-    featuredOnly,
-    selectedGender,
-    searchQuery,
-  ]);
 
   const allowedGenders = activeCategory?.fixed_gender
     ? [activeCategory.fixed_gender]
@@ -228,12 +287,13 @@ export function CatalogueBrowser({
           </h1>
           <p className="mt-1.5 text-xs sm:text-sm text-[#282522]/70 max-w-2xl">
             {activeCategory?.description ||
-              "Explore our complete visual collection across all nine signature categories."}
+              "Explore our complete visual collection across signature heritage and contemporary categories."}
           </p>
         </div>
         <div className="text-xs font-medium text-[#8A6D3B] shrink-0">
-          Showing {filteredProducts.length}{" "}
-          {filteredProducts.length === 1 ? "design" : "designs"}
+          {totalCount > products.length
+            ? `Showing ${products.length} of ${totalCount} designs`
+            : `Showing ${totalCount} ${totalCount === 1 ? "design" : "designs"}`}
         </div>
       </div>
 
@@ -253,7 +313,7 @@ export function CatalogueBrowser({
               />
             </div>
 
-            {/* Custom Luxury Category Picker (Replaces native <select>) */}
+            {/* Category Picker */}
             <div ref={catMenuRef} className="relative sm:min-w-[230px]">
               <button
                 type="button"
@@ -269,7 +329,7 @@ export function CatalogueBrowser({
                     />
                   </span>
                   <span className="truncate">
-                    {activeCategory ? activeCategory.name : "All 9 Categories"}
+                    {activeCategory ? activeCategory.name : "All Categories"}
                   </span>
                 </span>
                 <ChevronDown
@@ -296,7 +356,7 @@ export function CatalogueBrowser({
                   >
                     <span className="flex items-center gap-2.5 font-medium">
                       <CategoryIcon slug="all" className="w-4 h-4" />
-                      All 9 Categories
+                      All Categories
                     </span>
                     {selectedCategorySlug === "" && (
                       <Check className="w-4 h-4 text-[#DFCA9F]" />
@@ -308,9 +368,7 @@ export function CatalogueBrowser({
                   <div className="space-y-0.5">
                     {snapshot.categories.map((cat) => {
                       const active = selectedCategorySlug === cat.slug;
-                      const catCount = snapshot.products.filter(
-                        (p) => p.is_active && p.category_id === cat.id
-                      ).length;
+                      const catCount = snapshot.categoryCounts?.[cat.id] ?? 0;
 
                       return (
                         <button
@@ -469,13 +527,60 @@ export function CatalogueBrowser({
         )}
       </div>
 
-      {/* Product Grid: 2 cols Mobile, 3 cols Tablet, 4-5 cols Desktop */}
-      {filteredProducts.length > 0 ? (
+      {fetchError && (
+        <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">
+          {fetchError}
+        </div>
+      )}
+
+      {/* Product Grid */}
+      {loadingPage ? (
         <div className="mt-6 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-5">
-          {filteredProducts.map((product, idx) => (
-            <ProductCard key={product.id} product={product} priority={idx < 8} />
+          {Array.from({ length: 10 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="rounded-2xl border border-[#B79555]/20 bg-white p-3 space-y-3 animate-pulse"
+            >
+              <div className="aspect-square rounded-xl bg-[#F4EFE4]" />
+              <div className="h-3 w-1/2 rounded bg-[#EDE5D4]" />
+              <div className="h-4 w-3/4 rounded bg-[#E6DCC7]" />
+            </div>
           ))}
         </div>
+      ) : products.length > 0 ? (
+        <>
+          <div className="mt-6 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-5">
+            {products.map((product, idx) => (
+              <ProductCard
+                key={product.id}
+                product={product}
+                priority={idx < 8}
+              />
+            ))}
+          </div>
+
+          {/* Progressive Bottom-Scroll Pagination Sentinel */}
+          <div
+            ref={loadMoreSentinelRef}
+            className="mt-8 flex flex-col items-center justify-center py-4"
+          >
+            {loadingMore && (
+              <div className="inline-flex items-center gap-2 text-xs font-medium text-[#8A6D3B]">
+                <Loader2 className="w-4 h-4 animate-spin text-[#641E2B]" />
+                Loading more designs...
+              </div>
+            )}
+            {!loadingMore && hasMore && (
+              <button
+                type="button"
+                onClick={() => void loadNextPage()}
+                className="rounded-full border border-[#B79555]/45 bg-white px-6 py-2.5 text-xs font-medium uppercase tracking-wider text-[#641E2B] hover:bg-[#FAF8F3] transition-colors"
+              >
+                Load More Designs ({totalCount - products.length} remaining)
+              </button>
+            )}
+          </div>
+        </>
       ) : (
         <div className="mt-10 rounded-3xl border border-[#B79555]/25 bg-white px-6 py-16 text-center">
           <svg

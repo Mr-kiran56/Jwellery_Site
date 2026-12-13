@@ -13,34 +13,9 @@ export function HeroCarousel() {
   const [paused, setPaused] = useState(false);
   const touchStartX = useRef<number | null>(null);
 
-  // Use active admin-managed banners + curated random spotlight if banners are sparse
   const slides: HeroBanner[] = useMemo(() => {
-    const activeBanners = snapshot.hero_banners.filter((b) => b.is_active);
-    if (activeBanners.length > 0) return activeBanners;
-
-    // Fallback spotlight slides built from active products if no banners exist yet
-    return snapshot.products
-      .filter((p) => p.is_active && p.images[0])
-      .slice(0, 4)
-      .map((p, idx) => ({
-        id: `fallback-${p.id}`,
-        title: p.name,
-        subtitle: p.description || "Curated signature design from our collection.",
-        cta_label: "Explore Design",
-        link_url: "/catalogue",
-        image_url: p.images[0].image_url,
-        storage_path: p.images[0].storage_path,
-        width: p.images[0].width,
-        height: p.images[0].height,
-        aspect_ratio: p.images[0].aspect_ratio,
-        orientation: p.images[0].orientation,
-        focal_point: "center",
-        sort_order: idx + 1,
-        is_active: true,
-        created_at: p.created_at,
-        updated_at: p.updated_at,
-      }));
-  }, [snapshot.hero_banners, snapshot.products]);
+    return snapshot.hero_banners.filter((b) => b.is_active);
+  }, [snapshot.hero_banners]);
 
   const total = slides.length;
 

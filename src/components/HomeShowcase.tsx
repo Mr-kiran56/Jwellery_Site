@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, RefreshCw, Sparkles } from "lucide-react";
+import type { HomeShowcaseData, Product, ProductPageResult } from "@/lib/types";
 import { useCatalogue } from "./CatalogueProvider";
 import { CategoryIcon } from "./CategoryIcon";
 import { FlexImage } from "./FlexImage";
@@ -21,72 +22,72 @@ function pickShuffled<T>(items: T[], count: number, seed: number): T[] {
   return arr.slice(0, count);
 }
 
-export function HomeShowcase() {
-  const { snapshot, recentlyViewedIds, openProductViewer } = useCatalogue();
+export function HomeShowcase({ showcase }: { showcase: HomeShowcaseData }) {
+  const { snapshot, recentlyViewedIds } = useCatalogue();
   const [shuffleSeed, setShuffleSeed] = useState(107);
+  const [recentlyViewed, setRecentlyViewed] = useState<Product[]>([]);
 
-  const activeProducts = useMemo(
-    () =>
-      snapshot.products.filter(
-        (p) => p.is_active && !p.is_unclassified && p.images.length > 0
-      ),
-    [snapshot.products]
+  const popularDesigns = useMemo(
+    () => pickShuffled(showcase.popularPool, 10, shuffleSeed),
+    [showcase.popularPool, shuffleSeed]
   );
 
-  // Featured Jewellery (falls back to curated items if none marked featured)
-  const featuredProducts = useMemo(() => {
-    const marked = activeProducts.filter((p) => p.is_featured);
-    if (marked.length >= 4) return marked.slice(0, 8);
-    const extras = activeProducts.filter((p) => !p.is_featured);
-    return [...marked, ...extras].slice(0, 8);
-  }, [activeProducts]);
+  // Lazy-load recently viewed thumbnails ONLY when user has history
+  useEffect(() => {
+    const ids = recentlyViewedIds.slice(0, 5);
+    if (ids.length === 0) {
+      setRecentlyViewed([]);
+      return;
+    }
 
-  // Latest Arrivals (automatically updates when Admin uploads new products)
-  const latestArrivals = useMemo(() => {
-    return [...activeProducts]
-      .sort((a, b) => b.created_at.localeCompare(a.created_at))
-      .slice(0, 8);
-  }, [activeProducts]);
+    const localKnown = new Map<string, Product>();
+    for (const p of [
+      ...showcase.featuredProducts,
+      ...showcase.latestArrivals,
+      ...showcase.popularPool,
+    ]) {
+      localKnown.set(p.id, p);
+    }
 
-  // Popular Jewellery Designs (curated random mix across categories)
-  const popularDesigns = useMemo(() => {
-    return pickShuffled(activeProducts, 10, shuffleSeed);
-  }, [activeProducts, shuffleSeed]);
+    const missing = ids.filter((id) => !localKnown.has(id));
+    if (missing.length === 0) {
+      setRecentlyViewed(
+        ids.map((id) => localKnown.get(id)).filter((p): p is Product => Boolean(p))
+      );
+      return;
+    }
 
-  // Recently Viewed strip
-  const recentlyViewed = useMemo(() => {
-    const map = new Map(activeProducts.map((p) => [p.id, p]));
-    return recentlyViewedIds
-      .map((id) => map.get(id))
-      .filter((p): p is NonNullable<typeof p> => Boolean(p))
-      .slice(0, 5);
-  }, [activeProducts, recentlyViewedIds]);
+    let cancelled = false;
+    fetch(`/api/products?ids=${encodeURIComponent(ids.join(","))}`)
+      .then((res) => (res.ok ? (res.json() as Promise<ProductPageResult>) : null))
+      .then((data) => {
+        if (!cancelled && data) {
+          setRecentlyViewed(data.products.slice(0, 5));
+        }
+      })
+      .catch(() => {});
 
-  const ladiesPreviewImg = useMemo(() => {
-    return (
-      activeProducts.find(
-        (p) =>
-          p.gender === "Ladies" &&
-          p.images[0]?.image_url.includes("bangles")
-      )?.images[0]?.image_url ||
-      snapshot.hero_banners[2]?.image_url ||
-      ""
-    );
-  }, [activeProducts, snapshot.hero_banners]);
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    recentlyViewedIds,
+    showcase.featuredProducts,
+    showcase.latestArrivals,
+    showcase.popularPool,
+  ]);
 
-  const gentsPreviewImg = useMemo(() => {
-    return (
-      activeProducts.find((p) => p.gender === "Gents")?.images[0]?.image_url ||
-      ""
-    );
-  }, [activeProducts]);
+  const ladiesPreviewImg =
+    showcase.ladiesPreviewImg || snapshot.hero_banners[2]?.image_url || "";
+  const gentsPreviewImg =
+    showcase.gentsPreviewImg || snapshot.hero_banners[1]?.image_url || "";
 
   return (
     <div className="pb-6">
       {/* 1. Hero Carousel / Homepage Banner Slider */}
       <HeroCarousel />
 
-      {/* 2. Explore Jewellery Categories (Exact 9 Primary Categories) */}
+      {/* 2. Explore Jewellery Categories */}
       <section className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 pt-10 sm:pt-14">
         <div className="text-center max-w-2xl mx-auto">
           <span className="text-[11px] uppercase tracking-[0.26em] text-[#8A6D3B] font-semibold">
@@ -96,18 +97,16 @@ export function HomeShowcase() {
             Explore Jewellery Categories
           </h2>
           <p className="mt-2 text-xs sm:text-sm text-[#282522]/65">
-            Browse our nine signature collections crafted for bridal grandeur,
+            Browse our signature collections crafted for bridal grandeur,
             festive grace, and everyday poise.
           </p>
         </div>
 
         <div className="mt-7 grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
           {snapshot.categories.map((cat) => {
-            const catProducts = activeProducts.filter(
-              (p) => p.category_id === cat.id
-            );
+            const count = snapshot.categoryCounts?.[cat.id] ?? 0;
             const cover =
-              cat.cover_image || catProducts[0]?.images[0]?.image_url || "";
+              cat.cover_image || showcase.categoryCovers[cat.id] || "";
 
             return (
               <Link
@@ -138,9 +137,7 @@ export function HomeShowcase() {
                   {cat.name}
                 </h3>
                 <span className="mt-0.5 text-[11px] text-[#8A6D3B]">
-                  {catProducts.length > 0
-                    ? `${catProducts.length} designs`
-                    : "Explore"}
+                  {count > 0 ? `${count} designs` : "Explore"}
                 </span>
               </Link>
             );
@@ -149,31 +146,37 @@ export function HomeShowcase() {
       </section>
 
       {/* 3. Featured Jewellery */}
-      <section className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 pt-12 sm:pt-16">
-        <div className="flex items-end justify-between gap-4 mb-5 sm:mb-7">
-          <div>
-            <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.22em] text-[#8A6D3B] font-semibold">
-              <Sparkles className="w-3.5 h-3.5 text-[#B79555]" />
-              Curated Signatures
-            </span>
-            <h2 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-[#282522]">
-              Featured Jewellery
-            </h2>
+      {showcase.featuredProducts.length > 0 && (
+        <section className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 pt-12 sm:pt-16">
+          <div className="flex items-end justify-between gap-4 mb-5 sm:mb-7">
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.22em] text-[#8A6D3B] font-semibold">
+                <Sparkles className="w-3.5 h-3.5 text-[#B79555]" />
+                Curated Signatures
+              </span>
+              <h2 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-[#282522]">
+                Featured Jewellery
+              </h2>
+            </div>
+            <Link
+              href="/catalogue?featured=1"
+              className="inline-flex items-center gap-1 text-xs sm:text-sm font-medium text-[#641E2B] hover:text-[#B79555] shrink-0"
+            >
+              View All <ArrowRight className="w-4 h-4" />
+            </Link>
           </div>
-          <Link
-            href="/catalogue?featured=1"
-            className="inline-flex items-center gap-1 text-xs sm:text-sm font-medium text-[#641E2B] hover:text-[#B79555] shrink-0"
-          >
-            View All <ArrowRight className="w-4 h-4" />
-          </Link>
-        </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
-          {featuredProducts.map((product, idx) => (
-            <ProductCard key={product.id} product={product} priority={idx < 4} />
-          ))}
-        </div>
-      </section>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+            {showcase.featuredProducts.map((product, idx) => (
+              <ProductCard
+                key={product.id}
+                product={product}
+                priority={idx < 4}
+              />
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 4. Browse by Ladies and Gents */}
       <section className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 pt-12 sm:pt-16">
@@ -195,6 +198,7 @@ export function HomeShowcase() {
               <img
                 src={ladiesPreviewImg}
                 alt="Ladies Jewellery Collection"
+                loading="lazy"
                 className="absolute inset-0 w-full h-full object-cover object-top opacity-70 group-hover:scale-105 transition-transform duration-700"
               />
             )}
@@ -224,6 +228,7 @@ export function HomeShowcase() {
               <img
                 src={gentsPreviewImg}
                 alt="Gents Jewellery Collection"
+                loading="lazy"
                 className="absolute inset-0 w-full h-full object-contain object-right-top p-6 opacity-85 group-hover:scale-105 transition-transform duration-700"
               />
             )}
@@ -248,58 +253,62 @@ export function HomeShowcase() {
       </section>
 
       {/* 5. Latest Arrivals */}
-      <section className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 pt-12 sm:pt-16">
-        <div className="flex items-end justify-between gap-4 mb-5 sm:mb-7">
-          <div>
-            <span className="text-[11px] uppercase tracking-[0.22em] text-[#8A6D3B] font-semibold">
-              Freshly Added
-            </span>
-            <h2 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-[#282522]">
-              Latest Arrivals
-            </h2>
+      {showcase.latestArrivals.length > 0 && (
+        <section className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 pt-12 sm:pt-16">
+          <div className="flex items-end justify-between gap-4 mb-5 sm:mb-7">
+            <div>
+              <span className="text-[11px] uppercase tracking-[0.22em] text-[#8A6D3B] font-semibold">
+                Freshly Added
+              </span>
+              <h2 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-[#282522]">
+                Latest Arrivals
+              </h2>
+            </div>
+            <Link
+              href="/catalogue"
+              className="inline-flex items-center gap-1 text-xs sm:text-sm font-medium text-[#641E2B] hover:text-[#B79555] shrink-0"
+            >
+              Browse All <ArrowRight className="w-4 h-4" />
+            </Link>
           </div>
-          <Link
-            href="/catalogue"
-            className="inline-flex items-center gap-1 text-xs sm:text-sm font-medium text-[#641E2B] hover:text-[#B79555] shrink-0"
-          >
-            Browse All <ArrowRight className="w-4 h-4" />
-          </Link>
-        </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
-          {latestArrivals.map((product) => (
-            <ProductCard key={product.id} product={product} />
-          ))}
-        </div>
-      </section>
-
-      {/* 6. Popular Jewellery Designs (Curated Random Mix Across Categories) */}
-      <section className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 pt-12 sm:pt-16">
-        <div className="flex items-end justify-between gap-4 mb-5 sm:mb-7">
-          <div>
-            <span className="text-[11px] uppercase tracking-[0.22em] text-[#8A6D3B] font-semibold">
-              Inspiring Picks
-            </span>
-            <h2 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-[#282522]">
-              Popular Jewellery Designs
-            </h2>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+            {showcase.latestArrivals.map((product) => (
+              <ProductCard key={product.id} product={product} />
+            ))}
           </div>
-          <button
-            type="button"
-            onClick={() => setShuffleSeed((s) => s + 37)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#B79555]/45 bg-white px-3.5 py-1.5 text-xs font-medium text-[#641E2B] hover:bg-[#FAF8F3] transition-colors"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Shuffle Mix
-          </button>
-        </div>
+        </section>
+      )}
 
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
-          {popularDesigns.map((product) => (
-            <ProductCard key={product.id} product={product} />
-          ))}
-        </div>
-      </section>
+      {/* 6. Popular Jewellery Designs */}
+      {popularDesigns.length > 0 && (
+        <section className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 pt-12 sm:pt-16">
+          <div className="flex items-end justify-between gap-4 mb-5 sm:mb-7">
+            <div>
+              <span className="text-[11px] uppercase tracking-[0.22em] text-[#8A6D3B] font-semibold">
+                Inspiring Picks
+              </span>
+              <h2 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-[#282522]">
+                Popular Jewellery Designs
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShuffleSeed((s) => s + 37)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#B79555]/45 bg-white px-3.5 py-1.5 text-xs font-medium text-[#641E2B] hover:bg-[#FAF8F3] transition-colors"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Shuffle Mix
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
+            {popularDesigns.map((product) => (
+              <ProductCard key={product.id} product={product} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 7. Recently Viewed Products */}
       {recentlyViewed.length > 0 && (
@@ -318,7 +327,11 @@ export function HomeShowcase() {
               >
                 <div className="aspect-square rounded-lg overflow-hidden">
                   <FlexImage
-                    src={item.images[0]?.image_url || ""}
+                    src={
+                      item.images[0]?.thumbnail_url ||
+                      item.images[0]?.image_url ||
+                      ""
+                    }
                     alt={item.name}
                     width={item.images[0]?.width}
                     height={item.images[0]?.height}

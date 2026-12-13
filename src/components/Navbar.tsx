@@ -351,11 +351,10 @@ export function Navbar() {
                       All Jewellery
                     </div>
                     <div className="text-[10px] text-[#8A6D3B]">
-                      {
+                      {snapshot.totalActiveCount ??
                         snapshot.products.filter(
                           (p) => p.is_active && !p.is_unclassified
-                        ).length
-                      }{" "}
+                        ).length}{" "}
                       curated designs
                     </div>
                   </div>
@@ -367,9 +366,11 @@ export function Navbar() {
                 const subs = snapshot.subcategories.filter(
                   (s) => s.category_id === cat.id
                 );
-                const count = snapshot.products.filter(
-                  (p) => p.is_active && p.category_id === cat.id
-                ).length;
+                const count =
+                  snapshot.categoryCounts?.[cat.id] ??
+                  snapshot.products.filter(
+                    (p) => p.is_active && p.category_id === cat.id
+                  ).length;
                 const isExpanded = expandedCatId === cat.id;
 
                 return (

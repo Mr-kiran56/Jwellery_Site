@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { ProductDetailView } from "@/components/ProductDetailView";
 import { isAdminAuthenticated } from "@/lib/auth";
-import { getProductById } from "@/lib/data-store";
+import { getProductDetailBundle } from "@/lib/data-store";
 
 export const dynamic = "force-dynamic";
 
@@ -12,11 +12,16 @@ export default async function ProductPage({
 }) {
   const { id } = await params;
   const isAdmin = await isAdminAuthenticated();
-  const product = await getProductById(id, isAdmin);
+  const bundle = await getProductDetailBundle(id, isAdmin);
 
-  if (!product) {
+  if (!bundle) {
     notFound();
   }
 
-  return <ProductDetailView product={product} />;
+  return (
+    <ProductDetailView
+      product={bundle.product}
+      initialRelated={bundle.relatedProducts}
+    />
+  );
 }

@@ -19,6 +19,7 @@ import type { CatalogueSnapshot, Product } from "@/lib/types";
 
 interface CatalogueContextValue {
   snapshot: CatalogueSnapshot;
+  catalogueRevision: number;
   isAdmin: boolean;
   setIsAdmin: (val: boolean) => void;
   refreshCatalogue: () => Promise<void>;
@@ -52,6 +53,7 @@ export function CatalogueProvider({
   children: React.ReactNode;
 }) {
   const [snapshot, setSnapshot] = useState<CatalogueSnapshot>(initialSnapshot);
+  const [catalogueRevision, setCatalogueRevision] = useState<number>(0);
   const [isAdmin, setIsAdmin] = useState<boolean>(initialIsAdmin);
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
   const [activeImageIndex, setActiveImageIndex] = useState<number>(0);
@@ -76,6 +78,7 @@ export function CatalogueProvider({
     if (res.ok) {
       const data = (await res.json()) as CatalogueSnapshot;
       setSnapshot(data);
+      setCatalogueRevision((v) => v + 1);
     }
   }, [isAdmin]);
 
@@ -124,6 +127,7 @@ export function CatalogueProvider({
   const value = useMemo<CatalogueContextValue>(
     () => ({
       snapshot,
+      catalogueRevision,
       isAdmin,
       setIsAdmin,
       refreshCatalogue,
@@ -146,6 +150,7 @@ export function CatalogueProvider({
     }),
     [
       snapshot,
+      catalogueRevision,
       isAdmin,
       refreshCatalogue,
       activeProduct,

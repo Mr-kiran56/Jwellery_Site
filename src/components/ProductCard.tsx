@@ -59,7 +59,12 @@ export function ProductCard({
         }`}
       >
         <FlexImage
-          src={primaryImage?.poster_url || primaryImage?.image_url || ""}
+          src={
+            primaryImage?.thumbnail_url ||
+            primaryImage?.poster_url ||
+            primaryImage?.image_url ||
+            ""
+          }
           alt={product.name}
           width={primaryImage?.width}
           height={primaryImage?.height}

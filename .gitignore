@@ -2,8 +2,10 @@
 node_modules/
 .pnp.*
 
-# Next.js build output
+# Next.js / OpenNext build output
 .next/
+.open-next/
+.wrangler/
 out/
 
 # Environment variables
@@ -11,9 +13,10 @@ out/
 .env.*
 !.env.example
 
-# Local runtime uploads
+# Local raw media & runtime uploads
 public/uploads/*
 !public/uploads/.gitkeep
+Uploads/
 
 # Logs & caches
 *.log

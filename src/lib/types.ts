@@ -112,5 +112,25 @@ export interface CatalogueSnapshot {
   product_types: ProductType[];
   products: Product[];
   hero_banners: HeroBanner[];
+  categoryCounts?: Record<string, number>;
+  totalActiveCount?: number;
+  unclassifiedCount?: number;
   mode: "supabase" | "local";
+}
+
+export interface HomeShowcaseData {
+  featuredProducts: Product[];
+  latestArrivals: Product[];
+  popularPool: Product[];
+  categoryCovers: Record<string, string>;
+  ladiesPreviewImg: string;
+  gentsPreviewImg: string;
+}
+
+export interface ProductPageResult {
+  products: Product[];
+  totalCount: number;
+  hasMore: boolean;
+  offset: number;
+  limit: number;
 }

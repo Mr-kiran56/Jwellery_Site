@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, Playfair_Display } from "next/font/google";
 import { BRAND_CONFIG } from "@/config/brand";
 import { isAdminAuthenticated } from "@/lib/auth";
-import { getCatalogueSnapshot } from "@/lib/data-store";
+import { getCatalogueMeta } from "@/lib/data-store";
 import { AdminEditModal } from "@/components/AdminEditModal";
 import { CatalogueProvider } from "@/components/CatalogueProvider";
 import { ContentProtection } from "@/components/ContentProtection";
@@ -43,7 +43,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const isAdmin = await isAdminAuthenticated();
-  const initialSnapshot = await getCatalogueSnapshot({
+  const initialSnapshot = await getCatalogueMeta({
     includeInactive: isAdmin,
   });
 

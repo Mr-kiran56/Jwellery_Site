@@ -1,14 +1,16 @@
-import crypto from "crypto";
 import { cookies } from "next/headers";
 import { getSupabaseAdminClient, isSupabaseAdminConfigured } from "./supabase";
 
 export const ADMIN_COOKIE_NAME = "swarna_admin_session";
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24; // 24 hours
 
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
+
 function getSecret(): string {
   return (
     process.env.ADMIN_SESSION_SECRET ||
-    "swarna-fallback-dev-secret-change-in-env-local"
+    "simhachala-fallback-dev-secret-set-env-in-production"
   );
 }
 
@@ -22,54 +24,96 @@ interface SessionPayload {
   exp: number;
 }
 
-export function signAdminToken(): string {
+function toBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromBase64Url(str: string): Uint8Array | null {
+  try {
+    const padded = str.replace(/-/g, "+").replace(/_/g, "/") +
+      "=".repeat((4 - (str.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+function timingSafeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+
+async function computeHmacSha256(message: string, secret: string): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    textEncoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, textEncoder.encode(message));
+  return new Uint8Array(sig);
+}
+
+export async function signAdminToken(): Promise<string> {
   const payload: SessionPayload = {
     role: "admin",
     iat: Date.now(),
     exp: Date.now() + SESSION_TTL_MS,
   };
-  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString(
-    "base64url"
-  );
-  const sig = crypto
-    .createHmac("sha256", getSecret())
-    .update(encoded)
-    .digest("base64url");
+  const encoded = toBase64Url(textEncoder.encode(JSON.stringify(payload)));
+  const sig = toBase64Url(await computeHmacSha256(encoded, getSecret()));
   return `${encoded}.${sig}`;
 }
 
-export function verifyAdminToken(token: string | undefined | null): boolean {
+export async function verifyAdminToken(
+  token: string | undefined | null
+): Promise<boolean> {
   if (!token || !token.includes(".")) return false;
-  const [encoded, providedSig] = token.split(".");
+  const parts = token.split(".");
+  if (parts.length !== 2) return false;
+  const [encoded, providedSig] = parts;
   if (!encoded || !providedSig) return false;
 
-  const expectedSig = crypto
-    .createHmac("sha256", getSecret())
-    .update(encoded)
-    .digest("base64url");
+  const providedBytes = fromBase64Url(providedSig);
+  if (!providedBytes) return false;
 
-  const a = Buffer.from(providedSig);
-  const b = Buffer.from(expectedSig);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+  const expectedBytes = await computeHmacSha256(encoded, getSecret());
+  if (!timingSafeEqualBytes(providedBytes, expectedBytes)) {
     return false;
   }
 
   try {
-    const parsed = JSON.parse(
-      Buffer.from(encoded, "base64url").toString("utf8")
-    ) as SessionPayload;
-    return parsed.role === "admin" && typeof parsed.exp === "number" && parsed.exp > Date.now();
+    const payloadBytes = fromBase64Url(encoded);
+    if (!payloadBytes) return false;
+    const parsed = JSON.parse(textDecoder.decode(payloadBytes)) as SessionPayload;
+    return (
+      parsed.role === "admin" &&
+      typeof parsed.exp === "number" &&
+      parsed.exp > Date.now()
+    );
   } catch {
     return false;
   }
 }
 
 export function verifyPasscode(input: string): boolean {
-  const expected = getExpectedPasscode();
-  const a = Buffer.from(input);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
+  const a = textEncoder.encode(input);
+  const b = textEncoder.encode(getExpectedPasscode());
+  return timingSafeEqualBytes(a, b);
 }
 
 export async function verifySupabaseAdminEmailPassword(
@@ -99,7 +143,7 @@ export async function isAdminAuthenticated(): Promise<boolean> {
   try {
     const store = await cookies();
     const token = store.get(ADMIN_COOKIE_NAME)?.value;
-    return verifyAdminToken(token);
+    return await verifyAdminToken(token);
   } catch {
     return false;
   }

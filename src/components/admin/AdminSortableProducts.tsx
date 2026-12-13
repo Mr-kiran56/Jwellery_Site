@@ -18,7 +18,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, Loader2, Save } from "lucide-react";
-import type { Product } from "@/lib/types";
+import type { Product, ProductPageResult } from "@/lib/types";
 
 function SortableRow({
   product,
@@ -71,8 +71,9 @@ function SortableRow({
       <div className="h-12 w-12 shrink-0 rounded-lg overflow-hidden bg-[#FAF8F3] border border-[#B79555]/20">
         {product.images[0] && (
           <img
-            src={product.images[0].image_url}
+            src={product.images[0].thumbnail_url || product.images[0].image_url}
             alt={product.name}
+            loading="lazy"
             className="w-full h-full object-contain p-1"
           />
         )}
@@ -92,23 +93,42 @@ function SortableRow({
 }
 
 export function AdminSortableProducts({
-  products,
   categories,
+  catalogueRevision,
   onSaved,
 }: {
-  products: Product[];
   categories: Array<{ id: string; name: string }>;
+  catalogueRevision: number;
   onSaved: () => Promise<void>;
 }) {
-  const [items, setItems] = useState<Product[]>(products);
+  const [items, setItems] = useState<Product[]>([]);
   const [filterCatId, setFilterCatId] = useState("");
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
-    setItems(products);
-    setDirty(false);
-  }, [products]);
+    let cancelled = false;
+    setLoading(true);
+    const sp = new URLSearchParams({ admin: "1", limit: "100", offset: "0" });
+    if (filterCatId) sp.set("category_id", filterCatId);
+
+    fetch(`/api/products?${sp.toString()}`, { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<ProductPageResult>) : null))
+      .then((data) => {
+        if (!cancelled && data) {
+          setItems(data.products);
+          setDirty(false);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [filterCatId, catalogueRevision]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -116,10 +136,6 @@ export function AdminSortableProducts({
   );
 
   const catMap = new Map(categories.map((c) => [c.id, c.name]));
-
-  const visibleItems = filterCatId
-    ? items.filter((p) => p.category_id === filterCatId)
-    : items;
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
@@ -194,30 +210,37 @@ export function AdminSortableProducts({
         </div>
       </div>
 
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        onDragEnd={handleDragEnd}
-      >
-        <SortableContext
-          items={visibleItems.map((i) => i.id)}
-          strategy={verticalListSortingStrategy}
+      {loading ? (
+        <div className="flex items-center justify-center py-10 gap-2 text-xs text-[#8A6D3B]">
+          <Loader2 className="w-4 h-4 animate-spin text-[#641E2B]" />
+          Loading sortable products...
+        </div>
+      ) : (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragEnd={handleDragEnd}
         >
-          <div className="space-y-2 max-h-[65vh] overflow-y-auto pr-1">
-            {visibleItems.map((product, idx) => (
-              <SortableRow
-                key={product.id}
-                product={product}
-                categoryName={
-                  (product.category_id && catMap.get(product.category_id)) ||
-                  "Unclassified"
-                }
-                index={idx}
-              />
-            ))}
-          </div>
-        </SortableContext>
-      </DndContext>
+          <SortableContext
+            items={items.map((i) => i.id)}
+            strategy={verticalListSortingStrategy}
+          >
+            <div className="space-y-2 max-h-[65vh] overflow-y-auto pr-1">
+              {items.map((product, idx) => (
+                <SortableRow
+                  key={product.id}
+                  product={product}
+                  categoryName={
+                    (product.category_id && catMap.get(product.category_id)) ||
+                    "Unclassified"
+                  }
+                  index={idx}
+                />
+              ))}
+            </div>
+          </SortableContext>
+        </DndContext>
+      )}
     </div>
   );
 }

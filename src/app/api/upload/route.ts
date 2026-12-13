@@ -10,7 +10,13 @@ export async function POST(request: Request) {
   try {
     const formData = await request.formData();
     const file = formData.get("file");
-    const folder = formData.get("folder") === "banners" ? "banners" : "products";
+    const rawFolder = formData.get("folder");
+    const folder =
+      rawFolder === "banners"
+        ? "banners"
+        : rawFolder === "products/thumbs"
+        ? "products/thumbs"
+        : "products";
 
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "Missing media file." }, { status: 400 });
@@ -44,7 +50,7 @@ export async function POST(request: Request) {
 
     const arrayBuffer = await file.arrayBuffer();
     const saved = await saveUploadedMedia(
-      Buffer.from(arrayBuffer),
+      new Uint8Array(arrayBuffer),
       file.name,
       file.type || (isVideo ? "video/mp4" : "image/webp"),
       folder

@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Film, ImagePlus, Loader2, Trash2, X } from "lucide-react";
 import { prepareImageForUpload } from "@/lib/client-image";
+import { uploadMediaFile } from "@/lib/client-upload";
 import { resolveGenderForCategory } from "@/lib/category-rules";
 import type { GenderType, MediaType } from "@/lib/types";
 import { useCatalogue } from "./CatalogueProvider";
@@ -104,20 +105,18 @@ export function AdminEditModal() {
         const prepared = isVideo
           ? { file: f, width: 1080, height: 1080 }
           : await prepareImageForUpload(f);
-        const fd = new FormData();
-        fd.append("file", prepared.file);
-        fd.append("folder", "products");
-        const res = await fetch("/api/upload", { method: "POST", body: fd });
-        if (!res.ok) throw new Error("Failed to upload media.");
-        const data = (await res.json()) as {
-          image_url: string;
-          storage_path: string;
-        };
-        const firstImg = images.find((im) => im.media_type !== "video")?.image_url || "";
+        const data = await uploadMediaFile({
+          file: prepared.file,
+          folder: "products",
+          withThumbnail: !isVideo,
+        });
+        const firstImgObj = images.find((im) => im.media_type !== "video");
+        const firstImg = firstImgObj?.image_url || "";
+        const firstThumb = firstImgObj?.thumbnail_url || firstImg;
         uploaded.push({
           image_url: data.image_url,
           storage_path: data.storage_path,
-          thumbnail_url: isVideo ? firstImg || data.image_url : data.image_url,
+          thumbnail_url: isVideo ? firstThumb || data.image_url : data.thumbnail_url,
           media_type: isVideo ? "video" : "image",
           poster_url: isVideo ? firstImg : "",
           width: prepared.width,

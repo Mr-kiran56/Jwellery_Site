@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -11,6 +11,7 @@ import {
   FolderTree,
   Images,
   LayoutGrid,
+  Loader2,
   LogOut,
   Pencil,
   Search,
@@ -18,6 +19,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import type { Product, ProductPageResult } from "@/lib/types";
 import { useCatalogue } from "@/components/CatalogueProvider";
 import { AdminBannersPanel } from "./AdminBannersPanel";
 import { AdminCategoriesPanel } from "./AdminCategoriesPanel";
@@ -27,6 +29,8 @@ import { AdminUploadPanel } from "./AdminUploadPanel";
 
 type AdminTab = "manage" | "upload" | "arrange" | "categories" | "banners";
 
+const ADMIN_PAGE_SIZE = 30;
+
 export function AdminDashboard({
   supabaseEnabled,
 }: {
@@ -34,11 +38,11 @@ export function AdminDashboard({
 }) {
   const {
     snapshot,
+    catalogueRevision,
     isAdmin,
     setIsAdmin,
     refreshCatalogue,
     openAdminEdit,
-    openProductViewer,
   } = useCatalogue();
 
   const [activeTab, setActiveTab] = useState<AdminTab>("manage");
@@ -47,6 +51,13 @@ export function AdminDashboard({
     "all" | "unclassified" | "hidden" | "featured"
   >("all");
   const [filterCatId, setFilterCatId] = useState("");
+
+  const [recentUploads, setRecentUploads] = useState<Product[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [totalMatched, setTotalMatched] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingList, setLoadingList] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const handleLoginSuccess = async () => {
     setIsAdmin(true);
@@ -63,34 +74,67 @@ export function AdminDashboard({
     window.location.href = "/";
   };
 
-  const unclassifiedCount = useMemo(
-    () => snapshot.products.filter((p) => p.is_unclassified || !p.category_id).length,
-    [snapshot.products]
-  );
+  const fetchProducts = useCallback(
+    async (offset: number, append: boolean) => {
+      if (!isAdmin) return;
+      if (append) setLoadingMore(true);
+      else setLoadingList(true);
 
-  const recentUploads = useMemo(
-    () =>
-      [...snapshot.products]
-        .sort((a, b) => b.created_at.localeCompare(a.created_at))
-        .slice(0, 6),
-    [snapshot.products]
-  );
+      try {
+        const sp = new URLSearchParams();
+        sp.set("admin", "1");
+        sp.set("offset", String(offset));
+        sp.set("limit", String(ADMIN_PAGE_SIZE));
+        sp.set("filter", filterMode);
+        if (filterCatId) sp.set("category_id", filterCatId);
+        if (search.trim()) sp.set("q", search.trim());
 
-  const filteredProducts = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return snapshot.products.filter((p) => {
-      if (filterMode === "unclassified" && !p.is_unclassified && p.category_id)
-        return false;
-      if (filterMode === "hidden" && p.is_active) return false;
-      if (filterMode === "featured" && !p.is_featured) return false;
-      if (filterCatId && p.category_id !== filterCatId) return false;
-      if (q) {
-        const hay = `${p.name} ${p.design_code} ${p.description}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        const res = await fetch(`/api/products?${sp.toString()}`, {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as ProductPageResult;
+
+        setProducts((prev) => {
+          if (!append) return data.products;
+          const seen = new Set(prev.map((p) => p.id));
+          return [...prev, ...data.products.filter((p) => !seen.has(p.id))];
+        });
+        setTotalMatched(data.totalCount);
+        setHasMore(data.hasMore);
+      } finally {
+        setLoadingList(false);
+        setLoadingMore(false);
       }
-      return true;
-    });
-  }, [snapshot.products, filterMode, filterCatId, search]);
+    },
+    [isAdmin, filterMode, filterCatId, search]
+  );
+
+  // Load recent uploads (6 latest)
+  useEffect(() => {
+    if (!isAdmin) return;
+    fetch("/api/products?admin=1&limit=6&offset=0", { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<ProductPageResult>) : null))
+      .then((data) => {
+        if (data) {
+          const sorted = [...data.products].sort((a, b) =>
+            b.created_at.localeCompare(a.created_at)
+          );
+          setRecentUploads(sorted.slice(0, 6));
+        }
+      })
+      .catch(() => {});
+  }, [isAdmin, catalogueRevision]);
+
+  // Debounced search & filter fetch
+  useEffect(() => {
+    if (!isAdmin || activeTab !== "manage") return;
+    const t = window.setTimeout(
+      () => void fetchProducts(0, false),
+      search.trim() ? 220 : 0
+    );
+    return () => window.clearTimeout(t);
+  }, [isAdmin, activeTab, fetchProducts, catalogueRevision, search]);
 
   if (!isAdmin) {
     return (
@@ -102,6 +146,11 @@ export function AdminDashboard({
   }
 
   const catMap = new Map(snapshot.categories.map((c) => [c.id, c.name]));
+  const totalCountDisplay =
+    snapshot.totalActiveCount !== undefined
+      ? snapshot.totalActiveCount + (snapshot.unclassifiedCount ?? 0)
+      : totalMatched;
+  const unclassifiedCount = snapshot.unclassifiedCount ?? 0;
 
   const toggleProductField = async (
     id: string,
@@ -130,7 +179,7 @@ export function AdminDashboard({
             <span>Admin Dashboard</span>
             <span>·</span>
             <span>
-              {snapshot.mode === "supabase" ? "Supabase Live" : "Local Storage Mode"}
+              {snapshot.mode === "supabase" ? "Supabase + R2 Live" : "Local Storage Mode"}
             </span>
           </div>
           <h1 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-[#282522]">
@@ -162,7 +211,7 @@ export function AdminDashboard({
         <div className="rounded-2xl bg-white border border-[#B79555]/25 p-4">
           <div className="text-xs text-[#8A6D3B]">Total Designs</div>
           <div className="mt-1 font-display text-2xl font-semibold text-[#282522]">
-            {snapshot.products.length}
+            {totalCountDisplay}
           </div>
         </div>
         <div className="rounded-2xl bg-white border border-[#B79555]/25 p-4">
@@ -239,8 +288,8 @@ export function AdminDashboard({
 
       {activeTab === "arrange" && (
         <AdminSortableProducts
-          products={snapshot.products}
           categories={snapshot.categories}
+          catalogueRevision={catalogueRevision}
           onSaved={refreshCatalogue}
         />
       )}
@@ -256,34 +305,40 @@ export function AdminDashboard({
       {activeTab === "manage" && (
         <div className="space-y-6">
           {/* Recent Uploads Strip */}
-          <div className="rounded-2xl bg-white border border-[#B79555]/25 p-4 sm:p-5">
-            <h2 className="font-display text-base font-semibold text-[#282522]">
-              Recent Uploads
-            </h2>
-            <div className="mt-3 grid grid-cols-3 sm:grid-cols-6 gap-2.5">
-              {recentUploads.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => openAdminEdit(item)}
-                  className="group text-left rounded-xl border border-[#B79555]/20 bg-[#FAF8F3]/60 p-1.5 hover:border-[#641E2B]"
-                >
-                  <div className="aspect-square rounded-lg overflow-hidden bg-white">
-                    {item.images[0] && (
-                      <img
-                        src={item.images[0].image_url}
-                        alt={item.name}
-                        className="w-full h-full object-contain p-1"
-                      />
-                    )}
-                  </div>
-                  <p className="mt-1 text-[11px] font-medium text-[#282522] truncate">
-                    {item.name}
-                  </p>
-                </button>
-              ))}
+          {recentUploads.length > 0 && (
+            <div className="rounded-2xl bg-white border border-[#B79555]/25 p-4 sm:p-5">
+              <h2 className="font-display text-base font-semibold text-[#282522]">
+                Recent Uploads
+              </h2>
+              <div className="mt-3 grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+                {recentUploads.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => openAdminEdit(item)}
+                    className="group text-left rounded-xl border border-[#B79555]/20 bg-[#FAF8F3]/60 p-1.5 hover:border-[#641E2B]"
+                  >
+                    <div className="aspect-square rounded-lg overflow-hidden bg-white">
+                      {item.images[0] && (
+                        <img
+                          src={
+                            item.images[0].thumbnail_url ||
+                            item.images[0].image_url
+                          }
+                          alt={item.name}
+                          loading="lazy"
+                          className="w-full h-full object-contain p-1"
+                        />
+                      )}
+                    </div>
+                    <p className="mt-1 text-[11px] font-medium text-[#282522] truncate">
+                      {item.name}
+                    </p>
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Filter & Search Bar */}
           <div className="rounded-2xl bg-white border border-[#B79555]/30 p-4 sm:p-5 space-y-4">
@@ -332,115 +387,150 @@ export function AdminDashboard({
               </div>
             </div>
 
-            {/* Responsive Product Management List */}
-            <div className="divide-y divide-[#FAF8F3]">
-              {filteredProducts.map((product) => (
-                <div
-                  key={product.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3"
-                >
-                  <Link
-                    href={`/product/${product.id}`}
-                    className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer"
-                  >
-                    <div className="h-14 w-14 shrink-0 rounded-xl overflow-hidden bg-[#FAF8F3] border border-[#B79555]/25">
-                      {product.images[0] && (
-                        <img
-                          src={product.images[0].image_url}
-                          alt={product.name}
-                          className="w-full h-full object-contain p-1"
-                        />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="font-display text-sm font-semibold text-[#282522] truncate">
-                          {product.name}
-                        </p>
-                        {product.is_unclassified && (
-                          <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[10px] font-medium">
-                            Needs Category
-                          </span>
-                        )}
-                        {!product.is_active && (
-                          <span className="rounded-full bg-stone-200 text-stone-700 px-2 py-0.5 text-[10px] font-medium">
-                            Hidden
-                          </span>
-                        )}
+            {loadingList ? (
+              <div className="flex items-center justify-center py-10 gap-2 text-xs text-[#8A6D3B]">
+                <Loader2 className="w-4 h-4 animate-spin text-[#641E2B]" />
+                Loading catalogue items...
+              </div>
+            ) : products.length === 0 ? (
+              <div className="py-10 text-center text-xs text-[#282522]/60">
+                No matching designs found. Upload designs in the Bulk Upload tab.
+              </div>
+            ) : (
+              <>
+                <div className="divide-y divide-[#FAF8F3]">
+                  {products.map((product) => (
+                    <div
+                      key={product.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3"
+                    >
+                      <Link
+                        href={`/product/${product.id}`}
+                        className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer"
+                      >
+                        <div className="h-14 w-14 shrink-0 rounded-xl overflow-hidden bg-[#FAF8F3] border border-[#B79555]/25">
+                          {product.images[0] && (
+                            <img
+                              src={
+                                product.images[0].thumbnail_url ||
+                                product.images[0].image_url
+                              }
+                              alt={product.name}
+                              loading="lazy"
+                              className="w-full h-full object-contain p-1"
+                            />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="font-display text-sm font-semibold text-[#282522] truncate">
+                              {product.name}
+                            </p>
+                            {product.is_unclassified && (
+                              <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[10px] font-medium">
+                                Needs Category
+                              </span>
+                            )}
+                            {!product.is_active && (
+                              <span className="rounded-full bg-stone-200 text-stone-700 px-2 py-0.5 text-[10px] font-medium">
+                                Hidden
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-[#8A6D3B]">
+                            {(product.category_id &&
+                              catMap.get(product.category_id)) ||
+                              "Unclassified"}{" "}
+                            · {product.design_code} ·{" "}
+                            {product.gender === "Both" ? "Unisex" : product.gender}{" "}
+                            · {product.images.length} media item(s)
+                          </p>
+                        </div>
+                      </Link>
+
+                      <div className="flex items-center gap-1.5 self-end sm:self-center">
+                        <button
+                          type="button"
+                          title={
+                            product.is_featured
+                              ? "Remove from Featured"
+                              : "Mark Featured"
+                          }
+                          onClick={() =>
+                            toggleProductField(product.id, {
+                              is_featured: !product.is_featured,
+                            })
+                          }
+                          className={`rounded-lg border p-2 transition-colors ${
+                            product.is_featured
+                              ? "bg-[#641E2B] border-[#641E2B] text-[#DFCA9F]"
+                              : "border-[#B79555]/30 text-[#8A6D3B] hover:bg-[#FAF8F3]"
+                          }`}
+                        >
+                          <Sparkles className="w-4 h-4" />
+                        </button>
+
+                        <button
+                          type="button"
+                          title={
+                            product.is_active
+                              ? "Hide from public"
+                              : "Make visible"
+                          }
+                          onClick={() =>
+                            toggleProductField(product.id, {
+                              is_active: !product.is_active,
+                            })
+                          }
+                          className="rounded-lg border border-[#B79555]/30 p-2 text-[#282522] hover:bg-[#FAF8F3]"
+                        >
+                          {product.is_active ? (
+                            <Eye className="w-4 h-4" />
+                          ) : (
+                            <EyeOff className="w-4 h-4 text-stone-400" />
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          title="Edit product"
+                          onClick={() => openAdminEdit(product)}
+                          className="rounded-lg border border-[#B79555]/30 px-3 py-2 text-xs font-medium text-[#641E2B] hover:bg-[#FAF8F3] inline-flex items-center gap-1"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
+
+                        <button
+                          type="button"
+                          title="Delete product"
+                          onClick={() => deleteProduct(product.id, product.name)}
+                          className="rounded-lg border border-red-200 p-2 text-red-600 hover:bg-red-50"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
-                      <p className="text-xs text-[#8A6D3B]">
-                        {(product.category_id && catMap.get(product.category_id)) ||
-                          "Unclassified"}{" "}
-                        · {product.design_code} ·{" "}
-                        {product.gender === "Both" ? "Unisex" : product.gender} ·{" "}
-                        {product.images.length} image(s)
-                      </p>
                     </div>
-                  </Link>
+                  ))}
+                </div>
 
-                  <div className="flex items-center gap-1.5 self-end sm:self-center">
+                {hasMore && (
+                  <div className="pt-3 text-center">
                     <button
                       type="button"
-                      title={
-                        product.is_featured
-                          ? "Remove from Featured"
-                          : "Mark Featured"
-                      }
-                      onClick={() =>
-                        toggleProductField(product.id, {
-                          is_featured: !product.is_featured,
-                        })
-                      }
-                      className={`rounded-lg border p-2 transition-colors ${
-                        product.is_featured
-                          ? "bg-[#641E2B] border-[#641E2B] text-[#DFCA9F]"
-                          : "border-[#B79555]/30 text-[#8A6D3B] hover:bg-[#FAF8F3]"
-                      }`}
+                      disabled={loadingMore}
+                      onClick={() => void fetchProducts(products.length, true)}
+                      className="inline-flex items-center gap-2 rounded-full border border-[#B79555]/45 bg-[#FAF8F3] px-5 py-2 text-xs font-medium text-[#641E2B] hover:bg-white disabled:opacity-50"
                     >
-                      <Sparkles className="w-4 h-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      title={
-                        product.is_active ? "Hide from public" : "Make visible"
-                      }
-                      onClick={() =>
-                        toggleProductField(product.id, {
-                          is_active: !product.is_active,
-                        })
-                      }
-                      className="rounded-lg border border-[#B79555]/30 p-2 text-[#282522] hover:bg-[#FAF8F3]"
-                    >
-                      {product.is_active ? (
-                        <Eye className="w-4 h-4" />
-                      ) : (
-                        <EyeOff className="w-4 h-4 text-stone-400" />
+                      {loadingMore && (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       )}
-                    </button>
-
-                    <button
-                      type="button"
-                      title="Edit product"
-                      onClick={() => openAdminEdit(product)}
-                      className="rounded-lg border border-[#B79555]/30 px-3 py-2 text-xs font-medium text-[#641E2B] hover:bg-[#FAF8F3] inline-flex items-center gap-1"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      Edit
-                    </button>
-
-                    <button
-                      type="button"
-                      title="Delete product"
-                      onClick={() => deleteProduct(product.id, product.name)}
-                      className="rounded-lg border border-red-200 p-2 text-red-600 hover:bg-red-50"
-                    >
-                      <Trash2 className="w-4 h-4" />
+                      Load More ({totalMatched - products.length} remaining)
                     </button>
                   </div>
-                </div>
-              ))}
-            </div>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}

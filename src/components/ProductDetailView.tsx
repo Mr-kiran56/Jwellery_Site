@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -17,64 +17,10 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { BRAND_CONFIG } from "@/config/brand";
-import type { Product } from "@/lib/types";
+import type { Product, ProductPageResult } from "@/lib/types";
 import { useCatalogue } from "./CatalogueProvider";
 import { FlexImage } from "./FlexImage";
 import { ProductCard } from "./ProductCard";
-
-const STYLE_KEYWORDS = [
-  "rock",
-  "solitaire",
-  "diamond",
-  "ruby",
-  "emerald",
-  "amethyst",
-  "sapphire",
-  "topaz",
-  "kundan",
-  "meenakari",
-  "polki",
-  "temple",
-  "antique",
-  "filigree",
-  "floral",
-  "camellia",
-  "blossom",
-  "heart",
-  "clover",
-  "onyx",
-  "evil-eye",
-  "nazar",
-  "navratna",
-  "band",
-  "signet",
-  "halo",
-  "pave",
-  "pavé",
-  "bangle",
-  "choker",
-  "collar",
-  "lariat",
-  "rose",
-  "two-tone",
-  "dual-tone",
-  "enamel",
-  "pearl",
-  "minimal",
-  "bridal",
-];
-
-function extractTokens(product: Product): Set<string> {
-  const text = `${product.name} ${product.description}`.toLowerCase();
-  const tokens = new Set<string>();
-  for (const kw of STYLE_KEYWORDS) {
-    if (text.includes(kw)) tokens.add(kw);
-  }
-  for (const w of text.split(/[^a-z0-9]+/)) {
-    if (w.length >= 4) tokens.add(w);
-  }
-  return tokens;
-}
 
 function getTouchDistance(t1: React.Touch, t2: React.Touch): number {
   return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
@@ -134,10 +80,17 @@ function AutoPlayProductVideo({
   );
 }
 
-export function ProductDetailView({ product }: { product: Product }) {
+export function ProductDetailView({
+  product,
+  initialRelated = [],
+}: {
+  product: Product;
+  initialRelated?: Product[];
+}) {
   const router = useRouter();
   const {
     snapshot,
+    catalogueRevision,
     isAdmin,
     openAdminEdit,
     favouriteIds,
@@ -146,9 +99,25 @@ export function ProductDetailView({ product }: { product: Product }) {
     recordRecentlyViewed,
   } = useCatalogue();
 
-  // Keep synced with live updates if Admin edits this product
-  const liveProduct =
-    snapshot.products.find((p) => p.id === product.id) || product;
+  const [liveProduct, setLiveProduct] = useState<Product>(product);
+  const [recentlyViewed, setRecentlyViewed] = useState<Product[]>([]);
+  const mountedRevRef = useRef(catalogueRevision);
+
+  useEffect(() => {
+    setLiveProduct(product);
+  }, [product]);
+
+  // Sync live changes only if Admin saves edits while viewing this product
+  useEffect(() => {
+    if (catalogueRevision === mountedRevRef.current) return;
+    mountedRevRef.current = catalogueRevision;
+    fetch(`/api/products?ids=${encodeURIComponent(product.id)}${isAdmin ? "&admin=1" : ""}`)
+      .then((res) => (res.ok ? (res.json() as Promise<ProductPageResult>) : null))
+      .then((data) => {
+        if (data?.products?.[0]) setLiveProduct(data.products[0]);
+      })
+      .catch(() => {});
+  }, [catalogueRevision, product.id, isAdmin]);
 
   const [imgIndex, setImgIndex] = useState(0);
   const [zoom, setZoom] = useState(1);
@@ -201,66 +170,31 @@ export function ProductDetailView({ product }: { product: Product }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [liveProduct.images.length, fullscreenGallery]);
 
-  const relatedProducts = useMemo(() => {
-    const activeTokens = extractTokens(liveProduct);
-    const activeCatId = liveProduct.category_id;
+  const relatedProducts = initialRelated;
 
-    const candidates = snapshot.products.filter(
-      (p) =>
-        p.id !== liveProduct.id &&
-        p.is_active &&
-        !p.is_unclassified &&
-        p.images.length > 0
-    );
-
-    const scored = candidates.map((p) => {
-      let score = 0;
-      if (activeCatId && p.category_id === activeCatId) score += 120;
-      if (
-        liveProduct.product_type_id &&
-        p.product_type_id === liveProduct.product_type_id
-      ) {
-        score += 60;
-      }
-      if (
-        liveProduct.subcategory_id &&
-        p.subcategory_id === liveProduct.subcategory_id
-      ) {
-        score += 40;
-      }
-      if (p.gender === liveProduct.gender) score += 10;
-
-      const pTokens = extractTokens(p);
-      let overlap = 0;
-      for (const tok of activeTokens) {
-        if (pTokens.has(tok)) overlap++;
-      }
-      score += overlap * 18;
-      return { product: p, score };
-    });
-
-    const sameCat = scored
-      .filter((s) => activeCatId && s.product.category_id === activeCatId)
-      .sort((a, b) => b.score - a.score);
-
-    if (sameCat.length >= 4) {
-      return sameCat.slice(0, 4).map((s) => s.product);
+  useEffect(() => {
+    const ids = recentlyViewedIds
+      .filter((id) => id !== liveProduct.id)
+      .slice(0, 4);
+    if (ids.length === 0) {
+      setRecentlyViewed([]);
+      return;
     }
 
-    return scored
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 4)
-      .map((s) => s.product);
-  }, [liveProduct, snapshot.products]);
+    let cancelled = false;
+    fetch(`/api/products?ids=${encodeURIComponent(ids.join(","))}`)
+      .then((res) => (res.ok ? (res.json() as Promise<ProductPageResult>) : null))
+      .then((data) => {
+        if (!cancelled && data) {
+          setRecentlyViewed(data.products.slice(0, 4));
+        }
+      })
+      .catch(() => {});
 
-  const recentlyViewed = useMemo(() => {
-    const map = new Map(snapshot.products.map((p) => [p.id, p]));
-    return recentlyViewedIds
-      .filter((id) => id !== liveProduct.id)
-      .map((id) => map.get(id))
-      .filter((p): p is Product => Boolean(p && p.is_active))
-      .slice(0, 4);
-  }, [recentlyViewedIds, snapshot.products, liveProduct.id]);
+    return () => {
+      cancelled = true;
+    };
+  }, [recentlyViewedIds, liveProduct.id]);
 
   const images = liveProduct.images;
   const currentImg = images[imgIndex] || images[0];

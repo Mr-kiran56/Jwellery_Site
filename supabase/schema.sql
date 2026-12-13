@@ -1,5 +1,5 @@
 -- ============================================================================
--- SWARNA JEWELLERY SHOWCASE — SUPABASE POSTGRESQL SCHEMA + RLS + STORAGE
+-- SIMHACHALA GOLD CASTING — SUPABASE POSTGRESQL SCHEMA + RLS + STORAGE
 -- ============================================================================
 -- Non-e-commerce luxury jewellery showcase (No prices, cart, or checkout).
 -- Run this in your Supabase SQL Editor when connecting a live Supabase project.
@@ -257,3 +257,14 @@ CREATE POLICY "Admins update jewellery-media" ON storage.objects
 
 CREATE POLICY "Admins delete jewellery-media" ON storage.objects
   FOR DELETE USING (bucket_id = 'jewellery-media' AND public.is_admin());
+
+-- ============================================================================
+-- EXPLICIT SCHEMA & TABLE GRANTS FOR SUPABASE ROLES (ANON / AUTH / SERVICE_ROLE)
+-- ============================================================================
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO postgres, service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO postgres, service_role;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO postgres, service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO anon, authenticated;
+NOTIFY pgrst, 'reload schema';

@@ -1,4 +1,5 @@
 import { CatalogueBrowser } from "@/components/CatalogueBrowser";
+import { queryProductsPage } from "@/lib/data-store";
 
 export const dynamic = "force-dynamic";
 
@@ -13,11 +14,25 @@ export default async function CataloguePage({
   }>;
 }) {
   const params = await searchParams;
+  const search = params.q || params.design || "";
+  const gender = params.gender || "All";
+  const featuredOnly = params.featured === "1";
+
+  const initialPage = await queryProductsPage({
+    offset: 0,
+    limit: 20,
+    q: search || undefined,
+    gender,
+    featuredOnly,
+    includeInactive: false,
+  });
+
   return (
     <CatalogueBrowser
-      initialSearch={params.q || params.design || ""}
-      initialGender={params.gender || "All"}
-      initialFeaturedOnly={params.featured === "1"}
+      initialSearch={search}
+      initialGender={gender}
+      initialFeaturedOnly={featuredOnly}
+      initialPage={initialPage}
     />
   );
 }
