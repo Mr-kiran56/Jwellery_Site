@@ -26,7 +26,6 @@ export function AdminEditModal() {
   const [designCode, setDesignCode] = useState("");
   const [purity, setPurity] = useState("");
   const [weightGrams, setWeightGrams] = useState("");
-  const [metalColor, setMetalColor] = useState("");
   const [isFeatured, setIsFeatured] = useState(false);
   const [isActive, setIsActive] = useState(true);
   const [images, setImages] = useState<
@@ -55,7 +54,6 @@ export function AdminEditModal() {
     setDesignCode(editingProduct.design_code);
     setPurity(editingProduct.purity || "");
     setWeightGrams(editingProduct.weight_grams || "");
-    setMetalColor(editingProduct.metal_color || "");
     setIsFeatured(editingProduct.is_featured);
     setIsActive(editingProduct.is_active);
     setImages(
@@ -157,7 +155,7 @@ export function AdminEditModal() {
           design_code: designCode.trim(),
           purity: purity.trim(),
           weight_grams: weightGrams.trim(),
-          metal_color: metalColor.trim(),
+          metal_color: "",
           is_featured: isFeatured,
           is_active: isActive,
           is_unclassified: !categoryId,
@@ -324,7 +322,7 @@ export function AdminEditModal() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-[#282522] mb-1">
                 Gold Purity
@@ -346,18 +344,6 @@ export function AdminEditModal() {
                 value={weightGrams}
                 onChange={(e) => setWeightGrams(e.target.value)}
                 placeholder="e.g., 11.80 g"
-                className="w-full rounded-xl border border-[#B79555]/40 px-3 py-2 text-sm focus:border-[#641E2B] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#282522] mb-1">
-                Metal Color
-              </label>
-              <input
-                type="text"
-                value={metalColor}
-                onChange={(e) => setMetalColor(e.target.value)}
-                placeholder="e.g., Yellow Gold"
                 className="w-full rounded-xl border border-[#B79555]/40 px-3 py-2 text-sm focus:border-[#641E2B] focus:outline-none"
               />
             </div>

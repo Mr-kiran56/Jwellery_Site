@@ -6,7 +6,11 @@ import { Heart, Pencil, Play, Share2, Trash2 } from "lucide-react";
 import { useCatalogue } from "./CatalogueProvider";
 import { FlexImage } from "./FlexImage";
 import type { Product } from "@/lib/types";
-import { shareProductWithPhoto } from "@/lib/share-media";
+import {
+  buildProductWhatsAppMessage,
+  buildWhatsAppUrl,
+  toAbsoluteSiteUrl,
+} from "@/lib/whatsapp";
 
 export function ProductCard({
   product,
@@ -48,16 +52,22 @@ export function ProductCard({
 
   const isPortrait = primaryImage?.orientation === "portrait";
 
-  const handleQuickShare = async (e: React.MouseEvent) => {
+  const handleQuickShare = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const contacts = (snapshot.whatsapp_contacts ?? []).filter((c) => c.number);
-    await shareProductWithPhoto({
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : undefined;
+    const productUrl = toAbsoluteSiteUrl(`/product/${product.id}`, origin);
+    const message = buildProductWhatsAppMessage({
       product,
       categoryName: category?.name,
       subcategoryName: subcategory?.name,
-      fallbackWhatsAppNumber: contacts[0]?.number,
+      productUrl,
+      origin,
     });
+    const contacts = (snapshot.whatsapp_contacts ?? []).filter((c) => c.number);
+    const url = buildWhatsAppUrl(contacts[0]?.number, message);
+    window.open(url, "_blank", "noopener,noreferrer");
   };
 
   return (
@@ -190,7 +200,7 @@ export function ProductCard({
           <h3 className="mt-1.5 font-display text-sm sm:text-base font-medium text-[#282522] leading-snug line-clamp-2 group-hover:text-[#641E2B] transition-colors">
             {product.name}
           </h3>
-          {(product.purity || product.weight_grams || product.metal_color) && (
+          {(product.purity || product.weight_grams) && (
             <div className="mt-1.5 flex flex-wrap gap-1 text-[10px] text-[#641E2B]/85">
               {product.purity && (
                 <span className="rounded bg-[#FAF8F3] px-1.5 py-0.5 border border-[#B79555]/20">
@@ -200,11 +210,6 @@ export function ProductCard({
               {product.weight_grams && (
                 <span className="rounded bg-[#FAF8F3] px-1.5 py-0.5 border border-[#B79555]/20">
                   {product.weight_grams}
-                </span>
-              )}
-              {product.metal_color && (
-                <span className="rounded bg-[#FAF8F3] px-1.5 py-0.5 border border-[#B79555]/20 hidden sm:inline">
-                  {product.metal_color}
                 </span>
               )}
             </div>

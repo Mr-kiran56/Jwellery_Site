@@ -50,7 +50,6 @@ export function AdminUploadPanel({
   const [gender, setGender] = useState<GenderType>("Ladies");
   const [purity, setPurity] = useState("22KT (916)");
   const [weightGrams, setWeightGrams] = useState("");
-  const [metalColor, setMetalColor] = useState("Yellow Gold");
   const [description, setDescription] = useState("");
   const [isFeatured, setIsFeatured] = useState(false);
 
@@ -207,7 +206,7 @@ export function AdminUploadPanel({
             gender,
             purity: purity.trim(),
             weight_grams: weightGrams.trim(),
-            metal_color: metalColor.trim(),
+            metal_color: "",
             description: description.trim(),
             is_featured: isFeatured,
             is_active: true,
@@ -239,7 +238,7 @@ export function AdminUploadPanel({
               gender,
               purity: purity.trim(),
               weight_grams: weightGrams.trim(),
-              metal_color: metalColor.trim(),
+              metal_color: "",
               description: description.trim(),
               is_featured: isFeatured,
               is_active: true,
@@ -537,8 +536,8 @@ export function AdminUploadPanel({
         </div>
       </div>
 
-      {/* Indian Jewellery Specs (Purity, Weight, Metal Color — No Pricing) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      {/* Indian Jewellery Specs (Purity, Weight — No Pricing) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-xs font-medium text-[#282522] mb-1">
             Gold Purity (Optional)
@@ -560,18 +559,6 @@ export function AdminUploadPanel({
             value={weightGrams}
             onChange={(e) => setWeightGrams(e.target.value)}
             placeholder="e.g., 14.20 g"
-            className="w-full rounded-xl border border-[#B79555]/40 px-3.5 py-2 text-sm focus:border-[#641E2B] focus:outline-none"
-          />
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-[#282522] mb-1">
-            Metal Color / Finish (Optional)
-          </label>
-          <input
-            type="text"
-            value={metalColor}
-            onChange={(e) => setMetalColor(e.target.value)}
-            placeholder="e.g., Yellow Gold, Rose Gold, Two-Tone"
             className="w-full rounded-xl border border-[#B79555]/40 px-3.5 py-2 text-sm focus:border-[#641E2B] focus:outline-none"
           />
         </div>

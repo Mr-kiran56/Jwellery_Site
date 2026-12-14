@@ -241,7 +241,6 @@ export function scoreProductMatch(
     product.gender,
     product.purity || "",
     product.weight_grams || "",
-    product.metal_color || "",
     product.description,
   ]
     .join(" ")
@@ -281,8 +280,7 @@ export function scoreProductMatch(
       matchesWordOrLongSubstring(subName) ||
       matchesWordOrLongSubstring(typeName) ||
       matchesWordOrLongSubstring(product.gender) ||
-      matchesWordOrLongSubstring(product.purity || "") ||
-      matchesWordOrLongSubstring(product.metal_color || "")
+      matchesWordOrLongSubstring(product.purity || "")
     ) {
       tokenBest = Math.max(tokenBest, 42);
     } else if (

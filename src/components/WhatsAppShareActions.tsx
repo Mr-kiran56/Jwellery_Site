@@ -1,9 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Loader2, Phone, Share2 } from "lucide-react";
+import { Phone } from "lucide-react";
 import type { Product } from "@/lib/types";
-import { shareProductWithPhoto } from "@/lib/share-media";
 import {
   buildProductWhatsAppMessage,
   buildWhatsAppUrl,
@@ -26,10 +25,6 @@ export function WhatsAppShareActions({
 }) {
   const { snapshot } = useCatalogue();
   const [showNumberPicker, setShowNumberPicker] = useState(false);
-  const [sharingPhoto, setSharingPhoto] = useState(false);
-  const [shareFeedback, setShareFeedback] = useState<"copied" | "shared" | null>(
-    null
-  );
 
   const contacts = (snapshot.whatsapp_contacts ?? []).filter((c) => c.number);
 
@@ -61,77 +56,23 @@ export function WhatsAppShareActions({
     openWhatsApp(contacts[0]?.number);
   };
 
-  const handlePhotoShare = async () => {
-    if (sharingPhoto) return;
-    setSharingPhoto(true);
-    try {
-      const outcome = await shareProductWithPhoto({
-        product,
-        categoryName,
-        subcategoryName,
-        fallbackWhatsAppNumber: contacts[0]?.number,
-      });
-      if (outcome === "copied") {
-        setShareFeedback("copied");
-        setTimeout(() => setShareFeedback(null), 2200);
-      } else if (outcome === "shared_file" || outcome === "shared_link") {
-        setShareFeedback("shared");
-        setTimeout(() => setShareFeedback(null), 2000);
-      }
-    } finally {
-      setSharingPhoto(false);
-    }
-  };
-
   const radius = compact ? "rounded-xl" : "rounded-2xl";
   const padY = compact ? "py-3 px-4" : "py-3.5 px-5";
 
   return (
     <div className="space-y-2">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <button
-          type="button"
-          onClick={handlePrimaryWhatsAppClick}
-          className={`w-full inline-flex items-center justify-center gap-2 ${radius} bg-[#166534] hover:bg-[#14532D] ${padY} text-sm font-medium text-white transition-all shadow-sm`}
-        >
-          <WhatsAppIcon className="w-[18px] h-[18px] shrink-0" />
-          <span>
-            {contacts.length === 0
-              ? "Share on WhatsApp"
-              : "Enquire on WhatsApp"}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={handlePhotoShare}
-          disabled={sharingPhoto}
-          className={`w-full inline-flex items-center justify-center gap-2 ${radius} border border-[#B79555]/45 bg-[#FAF8F3] hover:bg-[#F3EEE2] disabled:opacity-60 ${padY} text-sm font-medium text-[#282522] transition-all`}
-          title="On mobile, attaches the actual design photo + details to WhatsApp"
-        >
-          {sharingPhoto ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin text-[#641E2B] shrink-0" />
-              <span>Preparing Photo...</span>
-            </>
-          ) : shareFeedback === "copied" ? (
-            <>
-              <Check className="w-4 h-4 text-[#166534] shrink-0" />
-              <span className="text-[#166534]">Specs &amp; Link Copied</span>
-            </>
-          ) : shareFeedback === "shared" ? (
-            <>
-              <Check className="w-4 h-4 text-[#166534] shrink-0" />
-              <span className="text-[#166534]">Shared!</span>
-            </>
-          ) : (
-            <>
-              <Share2 className="w-4 h-4 text-[#641E2B] shrink-0" />
-              <span>Share Photo + Specs</span>
-            </>
-          )}
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={handlePrimaryWhatsAppClick}
+        className={`w-full inline-flex items-center justify-center gap-2 ${radius} bg-[#166534] hover:bg-[#14532D] ${padY} text-sm font-medium text-white transition-all shadow-sm`}
+      >
+        <WhatsAppIcon className="w-[18px] h-[18px] shrink-0" />
+        <span>
+          {contacts.length === 0
+            ? "Share on WhatsApp"
+            : "Enquire on WhatsApp"}
+        </span>
+      </button>
 
       {contacts.length === 2 && showNumberPicker && (
         <div className="rounded-xl border border-[#16A34A]/25 bg-[#F0FDF4] p-3 space-y-2 animate-fadeIn">
